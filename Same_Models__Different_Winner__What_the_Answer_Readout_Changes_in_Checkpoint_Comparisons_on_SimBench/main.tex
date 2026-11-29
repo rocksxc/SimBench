@@ -29,22 +29,22 @@
 \caption{Original panel: tuned-minus-parent TVD for each pair and readout,
 with 95\% cluster-bootstrap intervals; negative values favor the tuned
 checkpoint. Filled markers: shared chat template (four readouts). Open
-markers: shared plain prefix (three same-tensor readouts; Base--Instruct pairs
-only).}
+markers: shared plain prefix (the three same-tensor reductions; Base--Instruct
+pairs only).}
 \label{fig:five-pair-gap}
 \end{figure*}}
 \newcommand{\fifteenforest}{%
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth,height=1.25in]{figures/fig_fifteen_pair_gap_forest_wide.pdf}
-\caption{Tuned-minus-parent TVD for all fifteen pairs (pooled-cluster weighting) under the three same-tensor readouts, each checkpoint in its own serialization; negative favors the tuned checkpoint; the grey band marks gaps below the .05 floor. A red connector ($\ddagger$) marks a decisive reversal between two readouts under \PC{} (Qwen-14B/Socrates-SFT and Qwen2.5-7B; Mistral-7B reverses decisively under \ES{} only); $\dagger$ marks opposite winners without both gaps at the floor. The same pairs under the shared chat template: Appendix Figure~\ref{fig:fifteen-both}.}
+\caption{Tuned-minus-parent TVD gap for all 15 pairs under the three same-tensor reductions, with each checkpoint in its own serialization (pooled-cluster weighting). Negative values favor the tuned checkpoint; the grey band marks gaps smaller than .05. A red connector ($\ddagger$) marks a decisive reversal between two reductions (Qwen-14B/Socrates-SFT and Qwen2.5-7B; Mistral-7B reverses decisively only under equal-source weighting); $\dagger$ marks opposite winners whose gaps are not both beyond .05. Appendix Figure~\ref{fig:fifteen-both} adds the shared chat template.}
 \label{fig:fifteen}
 \end{figure*}}
 \newcommand{\fifteenforestboth}{%
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{figures/fig_fifteen_pair_gap_forest_both.pdf}
-\caption{Figure~\ref{fig:fifteen} with both conditions: each checkpoint in its own serialization (filled) and both under the chat template with space-prefixed candidates (open), pooled-cluster weighting, 95\% cluster-bootstrap intervals; shaded rows ($\dagger$): the own-serialization readouts give opposite winner letters under \PC{}.}
+\caption{Figure~\ref{fig:fifteen} with both conditions: each checkpoint in its own serialization (filled markers) and both checkpoints under the shared chat template with space-prefixed candidates (open markers); pooled-cluster weighting, 95\% cluster-bootstrap intervals. Shaded rows ($\dagger$): the own-serialization readouts name opposite winners under \PC{}.}
 \label{fig:fifteen-both}
 \end{figure*}}
 \newcommand{\dicesfigure}{%
@@ -67,7 +67,7 @@ intervals are in Appendix Table~\ref{tab:qwen14-dices-token-decomposition}.}
 \maketitle
 
 \begin{abstract}
-Survey-simulation benchmarks compare a language model's distribution over a question's answer options with the distribution among human respondents. A model outputs token probabilities, not that distribution, so the evaluator must choose a \emph{readout}: which string to score, how to serialize the prompt, and how to reduce per-token scores to one score per option. We ask whether the readout changes which of two related checkpoints, a fine-tuned model and its parent, looks better. For fifteen checkpoint pairs on 2,038 SimBench items, both members of a pair see byte-identical prompts within each shared condition, and one stored tensor yields every reduction. Changing only the reduction reverses a decisive winner (opposite winners, both gaps at least .05 TVD) in about one comparison in four under the controlled shared template and one in eight under each checkpoint's own serialization, and half or more of those reversals involve a first-token readout that scores a token the model almost never produces (under a chat template with space-prefixed candidates, for example, such a readout reads at most 2\% of the probability mass for 28 of 30 checkpoint entries). Two public harnesses produce the same remainder, and the whitespace rule of one, replicated in our scorer, silently drops a prompt token for one tokenizer family; we release an opt-in patch. Scoring the option text instead of the ID--option string changes more comparisons, the only difference that is separable with ten model families and only under the shared template, but that string is itself a remainder readout; a full-mass label string, the source composition, and the sharpness of the predictions change comparisons about as often as the reduction. A survey-fine-tuned checkpoint that loses under full-string readouts through a habit at one token wins under its own protocol, by a margin that is mostly spread. We close with six reporting practices.
+Survey-simulation benchmarks such as SimBench compare a language model's distribution over a question's answer options with the distribution of human answers. Because a model outputs probabilities over tokens, the evaluator must choose a \emph{readout}: which string to score for each option, how to format the prompt, and how to combine per-token scores into one score per option. We ask whether this choice changes which of two related checkpoints, a fine-tuned model or its parent, looks better. On 15 checkpoint pairs and 2,038 SimBench items, we compute every combination rule from the same stored log-probabilities and, whenever a pair shares a prompt format, give both members identical prompts. Changing only the combination rule produces a decisive reversal (opposite winners, both gaps at least .05 in total variation distance) in about one comparison in eight when each checkpoint uses its usual prompt format, and in up to one in four when both share a prompt. Half or more of these reversals involve a first-token readout that scores a token the model almost never produces: under a chat template with space-prefixed labels, the labels receive at most 2\% of the probability for 28 of the 30 pair members. Two public evaluation harnesses reproduce this problem, and the whitespace rule of one, replicated in our scorer, silently drops a prompt token for one tokenizer family; we release a patch. Scoring a different string, dropping one data source, or matching the sharpness of the predictions changes winners about as often or more. A survey-fine-tuned checkpoint that loses under full-string scoring because of a formatting habit at one token wins under its own answer format, although mostly through flatter predictions. We close with six reporting practices.
 \end{abstract}
 
 \section{Introduction}
@@ -75,48 +75,89 @@ Survey-simulation benchmarks compare a language model's distribution over a ques
 A growing line of work uses language models to simulate how groups of people
 answer survey questions
 \cite{argyle2023out,santurkar2023opinions,durmus2024globalopinionqa,
-hu-etal-2026-simbench}. The model is shown a question and its answer options,
-and its predicted distribution over the options is compared with the human respondents' distribution. Benchmarks such as SimBench
-score the comparison with total variation distance (TVD), the share of
-probability mass that would have to move to turn one distribution into the
+hu-etal-2026-simbench}. The model sees a description of a group, a question,
+and its answer options, and its distribution over the options is compared
+with the distribution of the group's actual answers. Benchmarks such as
+SimBench score this comparison with total variation distance (TVD), the share
+of probability mass that would have to move to turn one distribution into the
 other. The scores rank models and support claims that fine-tuning on human
 response data improves simulation
 \cite{kolluri-etal-2025-finetuning,suh2025subpop,cao-etal-2025-specializing}.
 
-A language model does not, however, output a distribution over answer
-options. It outputs probabilities over tokens, and the evaluator has to decide
-how to read an answer off. One can score an option's first token, its whole string, or the string averaged per token; correct the score with a content-free prompt (DC-PMI; \citealp{holtzman-etal-2021-surface}); sample answers; or ask the model to write a probability vector. Each rule yields a different distribution, and such choices are known to move absolute scores and leaderboards \cite{shen-etal-2025-revisiting,tsvilodub2024predictions,lyu-etal-2024-beyond}. Whether they move the comparison that fine-tuning claims rest on, the gap between a checkpoint and its parent, has not been isolated.
+A language model, however, outputs probabilities over tokens, not over answer
+options, and the evaluator must decide how to read an answer off them. One can
+score an option's first token, its whole string, or its average per-token
+score; correct the score with a content-free prompt (DC-PMI;
+\citealp{holtzman-etal-2021-surface}); sample answers; or ask the model to
+write a probability vector. Each rule yields a different distribution, and
+such choices are known to move absolute scores and leaderboards
+\cite{shen-etal-2025-revisiting,tsvilodub2024predictions,lyu-etal-2024-beyond}.
+Whether they also move the comparison on which fine-tuning claims rest, the
+gap between a checkpoint and its parent, has not been isolated. The stakes are
+concrete: Socrates \cite{kolluri-etal-2025-finetuning}, a model fine-tuned on
+human responses to social-science experiments, is .213~TVD worse than its
+parent when whole answer strings are scored under a shared prompt, but .066
+better in the integer answer format it was trained to produce
+(Section~\ref{sec:socrates}).
 
-We isolate it with a controlled audit (Figure~\ref{fig:readouts}). Within each shared-template condition both checkpoints of a pair see byte-identical prompts, and one teacher-forced pass stores the per-token log-probabilities from which every reduction is computed, so two reductions differ only in arithmetic on the same numbers. We apply the design to a survey-fine-tuned checkpoint (Socrates; \citealp{kolluri-etal-2025-finetuning}) and four Base--Instruct pairs, then re-implement the pipeline from its written specification and extend it to fifteen pairs from ten model families, four serialization conditions, and generated-answer readouts. Our contributions:
+We isolate the question with a controlled audit (Figure~\ref{fig:readouts}).
+A \emph{readout} has three parts: the \emph{scored string} (what is scored for
+each option), the \emph{serialization} (how the prompt becomes tokens), and
+the \emph{reduction} (how the log-probabilities of an option's tokens become
+one score). When the two checkpoints of a pair share a serialization, they see
+byte-identical prompts; every reduction is computed from one stored pass over
+the candidate tokens, so two reductions differ only in arithmetic; and all
+intervals are paired. We apply the design to Socrates and four Base--Instruct
+pairs, then re-implement the pipeline from its written specification and
+extend it to 15 pairs from ten model families, four serializations, and
+generated-answer readouts. Our contributions are:
 \begin{itemize}[leftmargin=*,itemsep=1pt,topsep=2pt]
-\item \textbf{An audit design for paired comparisons}: shared bootstrap draws, so that every interval is paired, and a token-by-token trace of any change of gap between two reductions (Section~\ref{sec:design}).
-\item \textbf{An account of what changes a winner} (Table~\ref{tab:what-changes}): changing only the reduction reverses a decisive winner in at most one comparison in four, mostly through remainder readouts; scoring the option text changes more but is itself a remainder readout; a full-mass label string, the serialization, the source composition, and the sharpness change about as many (Section~\ref{sec:reduction}).
-\item \textbf{A coverage diagnostic} showing that first-token scoring under a chat template with space-prefixed candidates reads a small remainder of the probability mass, the harness whitespace rules behind it, and an opt-in harness patch (Section~\ref{sec:coverage}).
-\item \textbf{Two survey-fine-tuned families under their own protocols}, showing that a reported loss can be a format artifact at a single token (Section~\ref{sec:socrates}).
+\item \textbf{An audit design for paired checkpoint comparisons} that traces
+any change in a gap token by token (Section~\ref{sec:design}).
+\item \textbf{An account of what changes a winner}
+(Table~\ref{tab:what-changes}). Changing only the reduction produces a
+\emph{decisive reversal} (opposite winners, both gaps at least .05 TVD) in at
+most about one comparison in four, half or more of them through a first-token
+readout that reads almost none of the probability; the scored string, the
+serialization, the data sources, and the sharpness of the predictions change
+winners about as often or more (Section~\ref{sec:reduction}).
+\item \textbf{A coverage diagnostic and a harness patch.} Under a chat
+template, space-prefixed candidates leave first-token scoring with a tiny
+remainder of the probability; two public harnesses share the whitespace rules
+behind this, and we patch one of them (Section~\ref{sec:coverage}).
+\item \textbf{Two survey-fine-tuned families under their own protocols},
+showing that a reported loss can be a format artifact at a single token
+(Section~\ref{sec:socrates}).
 \end{itemize}
+We close with six reporting practices (Section~\ref{sec:recommendations}).
 
 \section{Background and Related Work}
 
 \paragraph{Survey simulation.}
 Since early ``silicon sampling'' studies \cite{argyle2023out,aher2023using},
-model--human alignment has been measured from populations to individuals
+agreement between models and humans has been measured from whole populations
+to individuals
 \cite{santurkar2023opinions,durmus2024globalopinionqa,suh2025subpop,
 cao-etal-2025-specializing,wang-etal-2025-sociobench,park2024generative,
 bisbee2024synthetic,tjuatja2024biases,
 dominguez-olmedo-etal-2024-questioning,williams-etal-2026-beyond,
-libovicky-2026-credibility}, and whether such samples can stand in for respondents is contested \cite{dillion2023replace,boelaert2025machine,anthis2025llm}. SimBench
-\cite{hu-etal-2026-simbench} unifies 20 datasets and scores next-token label
-probabilities for base models and verbalized distributions for
-instruction-tuned models \citep[see also][]{meister-etal-2025-benchmarking,ahnert-etal-2026-survey,hu-levy-2023-prompting},
-and fine-tuning on human data is reported to improve alignment
+libovicky-2026-credibility}, and whether such samples can stand in for
+respondents is contested \cite{dillion2023replace,boelaert2025machine,anthis2025llm}.
+SimBench \cite{hu-etal-2026-simbench} unifies 20 datasets and scores base
+models by the next-token probabilities of the answer labels and
+instruction-tuned models by distributions they write out (\emph{verbalized}
+distributions)
+\citep[see also][]{meister-etal-2025-benchmarking,ahnert-etal-2026-survey,hu-levy-2023-prompting}.
+Fine-tuning on human response data is reported to improve alignment
 \cite{kolluri-etal-2025-finetuning,suh2025subpop,krsteski-etal-2026-valid,
-huang-etal-2026-distribution}.
+huang-etal-2026-distribution}; such claims rest on paired comparisons of the
+kind we audit.
 
 \paragraph{Reading answers off a language model.}
-Multiple-choice scoring is sensitive to what is scored: raw likelihood,
-length normalization, and DC-PMI respond differently to surface-form
-competition \cite{holtzman-etal-2021-surface}, and label, sequence, and
-generation-based scoring change rankings
+Multiple-choice scores depend on what is scored: raw likelihood, length
+normalization, and DC-PMI react differently when several strings compete for
+the same answer's probability \cite{holtzman-etal-2021-surface}, and label,
+sequence, and generation-based scoring change rankings
 \cite{robinson2023leveraging,shen-etal-2025-revisiting,tsvilodub2024predictions,lyu-etal-2024-beyond};
 HELM and OLMES standardize these choices
 \cite{liang2022helm,gu-etal-2025-olmes,biderman2024lessons}. Label priors and
@@ -124,86 +165,199 @@ option order \cite{zhao2021calibrate,zheng2024mcq,pezeshkpour-hruschka-2024-larg
 formatting \cite{sclar2024quantifying,alzahrani-etal-2024-benchmarks,
 mizrahi-etal-2024-state}, first-token versus generated answers
 \cite{wang-etal-2024-answer-c,wang2024look}, leading spaces
-\cite{sanz-guerrero-etal-2025-mind}, and format fine-tuning \cite{bunn-etal-2025-format} are known sensitivities; human label variation \cite{plank-2022-problem,uma2021learning,nie-etal-2020-learn} is the same distributional target seen from the annotation side.
+\cite{sanz-guerrero-etal-2025-mind}, and format fine-tuning
+\cite{bunn-etal-2025-format} are known sensitivities; work on human label
+variation \cite{plank-2022-problem,uma2021learning,nie-etal-2020-learn} studies
+the same distributional target from the annotation side.
 
 \paragraph{What is new here.}
-Readout sensitivity is not new \citep{fourrier2023openllm,shen-etal-2025-revisiting,schaeffer2023emergent,dehghani2021benchmark}, and OLMES and lm-evaluation-harness \cite{eval-harness} compute several readouts from one tensor. We apply this discipline, a multiverse analysis \citep{steegen2016multiverse,simonsohn2020specification}, to \emph{paired} checkpoint gaps on a distributional task with a token-by-token trace of each gap change, turn the label-mass analyses of \citet{wang-etal-2024-answer-c} and \citet{sanz-guerrero-etal-2025-mind} into a coverage statistic, and retain invalid outputs through partial-identification bounds \cite{manski1989anatomy,chen2026partial}.
+Readout sensitivity is not new
+\citep{fourrier2023openllm,shen-etal-2025-revisiting,schaeffer2023emergent,dehghani2021benchmark},
+and OLMES and lm-evaluation-harness \cite{eval-harness} compute several
+readouts from one set of log-probabilities. We apply this practice, a form of
+multiverse analysis \citep{steegen2016multiverse,simonsohn2020specification},
+to \emph{paired} checkpoint gaps on a distributional task, with a
+token-by-token trace of each change in a gap; we turn the label-probability
+analyses of \citet{wang-etal-2024-answer-c} and
+\citet{sanz-guerrero-etal-2025-mind} into a coverage statistic; and we keep
+invalid generated outputs through partial-identification bounds
+\cite{manski1989anatomy,chen2026partial}.
 
 \section{Audit Design}
 \label{sec:design}
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{figures/fig_readouts.pdf}
-\caption{Within a shared-template condition both checkpoints see byte-identical prompts. (a)~One teacher-forced pass records a log-probability $a_t$ per candidate token; (b)~the same-tensor readouts differ only in how the $a_t$ are reduced.}
+\caption{The same-tensor readouts. (a)~One teacher-forced pass records the log-probability $a_t$ of every candidate token; in a shared serialization both checkpoints see byte-identical prompts. (b)~The reductions differ only in how the $a_t$ are combined; a softmax over options gives the predicted distribution $\mathbf p$, scored by its TVD to the human distribution $\mathbf y$.}
 \label{fig:readouts}
 \end{figure}
 
 \input{tables/glossary_table.tex}
-Table~\ref{tab:glossary} collects the terms; each is defined where it first appears.
+Table~\ref{tab:glossary} collects our terms; each is defined where it first
+appears.
 
 \subsection{Checkpoint pairs and data}
 \label{sec:pairs}
 
-Each pair has a \emph{parent} and a \emph{tuned} checkpoint, and its gap $\Delta = L_{\mathrm{tuned}} - L_{\mathrm{parent}}$ is the tuned checkpoint's loss minus the parent's, so a negative gap favors the tuned checkpoint. The
-original panel has five pairs: Qwen2.5-14B-Instruct and Socrates, a checkpoint
-fine-tuned from it on individual-level responses to social-science experiments
-\cite{qwen25technical,kolluri-etal-2025-finetuning}, and the Base and Instruct
-releases of Mistral-7B-v0.3 \cite{jiang2023mistral}, Qwen2.5-7B
-\cite{qwen25technical}, Llama-3.2-3B \cite{meta2024llama32}, and OLMo-2-1124-7B
-\cite{olmo2024furious}. The extended panel adds ten pairs: a
-Socrates checkpoint trained with DPO on the same data; Base--Instruct pairs of
-Qwen2.5-14B, Llama-3.1-8B, Qwen3-8B, and OLMo-2-13B; the three steps of the
-OLMo-2-7B post-training ladder (Base--SFT, SFT--DPO, DPO--Instruct); and two
-behavioral mid-training checkpoints, OSim-mid, trained from Qwen3-4B-Base and
-Qwen3-8B-Base on a mixture that includes Socrates' training data
-\cite{zhou-etal-2026-odyssim}. A sixteenth pair, Mistral-7B-v0.1 and its SubPOP adapter \cite{suh2025subpop}, is scored under the plain prefix (Section~\ref{sec:socrates}) and kept outside the counts, which refer to the fifteen pairs (23 distinct checkpoints from ten families; Qwen2.5-14B-Instruct appears in three pairs and two families). Each pair uses the tuned checkpoint's tokenizer and template (the parent's for the Socrates pairs; the OSim checkpoints ship Qwen3's).
+Each pair has a \emph{parent} and a \emph{tuned} checkpoint trained from it,
+and its \emph{gap} $\Delta = L_{\mathrm{tuned}} - L_{\mathrm{parent}}$ is the
+tuned checkpoint's loss minus the parent's, so a negative gap favors the tuned
+checkpoint. The \emph{original panel} has five pairs: Qwen2.5-14B-Instruct and
+Socrates, a checkpoint fine-tuned from it on individual-level responses to
+social-science experiments \cite{qwen25technical,kolluri-etal-2025-finetuning},
+and the Base and Instruct releases of Mistral-7B-v0.3 \cite{jiang2023mistral},
+Qwen2.5-7B \cite{qwen25technical}, Llama-3.2-3B \cite{meta2024llama32}, and
+OLMo-2-1124-7B \cite{olmo2024furious}. The \emph{extended panel} adds ten
+pairs: a Socrates checkpoint trained with DPO on the same data; Base--Instruct
+pairs of Qwen2.5-14B, Llama-3.1-8B, Qwen3-8B, and OLMo-2-13B; the three steps
+of the OLMo-2-7B post-training pipeline (Base$\to$SFT, SFT$\to$DPO,
+DPO$\to$Instruct); and two behavioral mid-training checkpoints, OSim-mid,
+trained from Qwen3-4B-Base and Qwen3-8B-Base on a mixture that includes
+Socrates' training data \cite{zhou-etal-2026-odyssim}. All counts refer to
+these 15 pairs (23 distinct checkpoints from ten model families;
+Qwen2.5-14B-Instruct appears in three pairs and two families). A sixteenth
+pair, Mistral-7B-v0.1 and its SubPOP adapter \cite{suh2025subpop}, is analyzed
+separately (Section~\ref{sec:socrates}). Both members of a pair use the tuned
+checkpoint's tokenizer and chat template (the parent's for the Socrates pairs;
+the OSim checkpoints ship Qwen3's).
 
 SimBench \cite{hu-etal-2026-simbench} provides, for each item, a group
 description, a question, an ordered list of answer options, and the human
-answer distribution. We use its population-level split and five of its
-twenty sources, chosen by a license rule before any model was run (Appendix~\ref{app:sources}): the European Social Survey (ESS), GlobalOpinionQA, the
-DICES conversational-safety ratings, the NumberGame concept-generalization
-task, and a conspiracy-belief survey (ConspiracyCorr)
+answer distribution. We use its population-level split and five of its twenty
+sources, chosen by a license rule before any model was run
+(Appendix~\ref{app:sources}): the European Social Survey (ESS),
+GlobalOpinionQA, the DICES conversational-safety ratings, the NumberGame
+concept-generalization task, and a conspiracy-belief survey (ConspiracyCorr)
 \cite{ess-round8-2016,ess-round9-2018,ess-round10-2020,durmus2024globalopinionqa,
-aroyo2023dices,bigelow2016numbergame,enders2024conspiracism}. Two of the five are behavioral rather than opinion data: DICES and NumberGame supply 998 of the 1,680 clusters and 59\% of the pooled-cluster weight, so the opinion sources are also analyzed on their own (Appendix~\ref{app:reimpl}), and ISSP and Jester are held out. An \emph{item} is one rendered group--question input with its $K_i$ ordered options and human distribution; items sharing question and options form a \emph{cluster}. Four GlobalOpinionQA items whose shares do not sum to 100 are excluded, leaving 2,038 items in 1,680 clusters (Appendix Table~\ref{tab:frame}); this fixed item set is the \emph{frame} every loss averages over.
+aroyo2023dices,bigelow2016numbergame,enders2024conspiracism}. An \emph{item} is
+one rendered group--question input with its $K_i$ ordered options and human
+distribution; items that share a question and options form a \emph{cluster}.
+Excluding four GlobalOpinionQA items whose shares do not sum to 100 leaves
+2,038 items in 1,680 clusters (Appendix Table~\ref{tab:frame}), the fixed item
+set, or \emph{frame}, over which every loss is averaged. Two of the five
+sources, DICES and NumberGame, are behavioral rather than opinion data and
+supply 998 of the 1,680 clusters (59\% of the weight under our primary
+weighting), so we also analyze the two opinion sources on their own
+(Appendix~\ref{app:reimpl}); ISSP and Jester are held out.
 
 \subsection{Readouts}
 \label{sec:reductions}
 
-Within a pair, both checkpoints receive the same system message, rendered
-group, question, option list, answer prefix, and tokenizer
-(Appendix~\ref{app:prompts}). Candidate $k$ is the byte string
-``\texttt{\char32 ID$_k$<TAB>option$_k$}''. One teacher-forced pass records,
-for checkpoint $e$, item $i$, option $k$, and candidate-token position $t$,
-the log-probability $a_{eikt}$ of the actual next token; $T_{ik}$ is the
-number of candidate tokens. The three same-tensor scores are the first token, $z^{\textsc{first}}_{eik}=a_{eik1}$; the sum, $z^{\textsc{sum}}_{eik}=\sum_{t=1}^{T_{ik}} a_{eikt}$; and the per-token mean, $z^{\textsc{len}}_{eik}=T_{ik}^{-1}\sum_{t=1}^{T_{ik}} a_{eikt}$. Each passes through a temperature-1 softmax over the $K_i$ options. Because the softmax depends only on score differences, a change in gap between two readouts can be traced token by token through cumulative-prefix scores whose increments sum exactly to the total change. The fourth readout, domain-conditional PMI (DC-PMI), subtracts from the summed score the log-probability of the same candidate under a content-free premise that keeps the system message and chat template but omits the group, question, and option list \citep{holtzman-etal-2021-surface,zhao2021calibrate}: $z^{\textsc{pmi}}_{eik}=z^{\textsc{sum}}_{eik}-\log P_e(c_{ik}\mid d)$. Public harnesses compute the same quantities under other names, such as lm-evaluation-harness's \texttt{acc} and \texttt{acc\_norm} (Appendix Table~\ref{tab:harness-names}).
+\paragraph{Scored string.}
+Within a pair, both checkpoints receive the same system message, group
+description, question, option list, answer prefix, and tokenizer
+(Appendix~\ref{app:prompts}). By default, the string scored for option $k$,
+the \emph{candidate}, is ``\texttt{\char32 ID$_k$<TAB>option$_k$}'' (e.g.,
+``\texttt{\char32 A<TAB>Yes}''), the answer format the prompt requests; the
+alternatives score the option text alone or the ID alone.
 
-The \emph{serialization} is how the prompt becomes tokens. Scoring both checkpoints under the Instruct chat template with space-prefixed candidates keeps the prompt identical, but it is not how either checkpoint is normally used (Section~\ref{sec:coverage}). Table~\ref{tab:what-changes} therefore reports four serialization conditions, in the order of its columns. The first is each checkpoint's \emph{own serialization}: a Base parent under the plain prefix with space candidates, its tuned checkpoint under the chat template without a space, so the two see different prompts. The second is the shared template with candidates that carry no leading space. The third is the same template with space-prefixed candidates, the condition we specified in advance; the no-space condition is its correction after the coverage diagnosis. The fourth is a shared plain prefix without chat markup, under which most checkpoints keep at least half of their mass on the label tokens. Where one number is needed we quote the no-space column (controlled) or own serialization (normal use). The \emph{scored string} (the event rows of Table~\ref{tab:what-changes}) is what is scored: the ``\texttt{ID<TAB>option}'' string by default, the option text alone, or the ID alone. Generated-answer readouts complement the likelihood readouts (Appendix~\ref{app:prompts}): SimBench's next-token readout, verbalized vectors (the model writes a probability vector) under two prompts, sampled answers, and Socrates' native protocol. A \emph{label readout} scores a one-token label by its first token.
+\paragraph{Serialization.}
+The serialization is how the prompt becomes tokens.
+Table~\ref{tab:what-changes} reports four conditions. (1)~\emph{Own
+serialization} scores each checkpoint as it is normally used: a Base parent
+under a plain prompt with space-prefixed candidates, an instruction-tuned
+checkpoint under its chat template with candidates that carry no leading
+space, so the two see different prompts. (2)~The \emph{shared chat template
+with no-space candidates} gives both checkpoints the Instruct chat template.
+(3)~The \emph{shared chat template with space-prefixed candidates} was our
+pre-specified condition; (2) corrects it after the coverage diagnosis of
+Section~\ref{sec:coverage}. (4)~The \emph{shared plain prefix} drops the system
+message and chat markup. Where one number is needed, we quote (2) for a
+controlled comparison and (1) for normal use.
+
+\paragraph{Reduction.}
+One teacher-forced pass records, for checkpoint $e$, item $i$, option $k$, and
+candidate-token position $t$, the log-probability $a_{eikt}$ of the candidate's
+$t$-th token; $T_{ik}$ is the number of candidate tokens. The three
+\emph{same-tensor} reductions are the first token,
+$z^{\textsc{first}}_{eik}=a_{eik1}$; the sum,
+$z^{\textsc{sum}}_{eik}=\sum_{t=1}^{T_{ik}} a_{eikt}$; and the per-token mean,
+$z^{\textsc{len}}_{eik}=T_{ik}^{-1}\sum_{t=1}^{T_{ik}} a_{eikt}$. We also
+divide the sum by the candidate's character count (\emph{character-normalized})
+and compute DC-PMI, which subtracts the log-probability of the same candidate
+after a content-free prompt that keeps the system message and template but
+omits the group, question, and options
+\citep{holtzman-etal-2021-surface,zhao2021calibrate}:
+$z^{\textsc{pmi}}_{eik}=z^{\textsc{sum}}_{eik}-\log P_e(c_{ik}\mid d)$. Each
+score passes through a temperature-1 softmax over the $K_i$ options. Because
+the softmax depends only on score differences, a change in gap between two
+reductions splits exactly into increments from adding one candidate token at a
+time. Public harnesses compute these quantities under other names, such as
+lm-evaluation-harness's \texttt{acc} and \texttt{acc\_norm} (Appendix
+Table~\ref{tab:harness-names}). Generated-answer readouts complement them
+(Appendix~\ref{app:prompts}): SimBench's next-token label probabilities,
+verbalized vectors under two prompts, sampled answers, and Socrates' native
+protocol.
+
+\paragraph{Coverage.}
+A readout renormalizes whatever probability the model gives the candidates; if
+that probability is tiny, the readout describes a remainder of the model's
+output, not the answer it would give. \emph{Coverage} is the probability a
+checkpoint places, at the last prompt position, on the distinct first
+candidate tokens. A first-token (label) readout is \emph{high-coverage} at .5
+or more and \emph{low-coverage} below .05.
 
 \subsection{Loss, weighting, and what we count}
 \label{sec:weights}
 
-For human distribution $\mathbf y_i$ and model distribution $\mathbf p_{ei}$,
-the loss is $\ell_{ei}=\TVD(\mathbf p_{ei},\mathbf y_i)=
-\tfrac12\sum_k|p_{eik}-y_{ik}|$, averaged over items within a cluster, then
-over clusters within a source. \emph{Equal-source} (\ES{}) weighting gives
-each source one fifth of the weight; \emph{pooled-cluster} (\PC{}) weighting
-gives every cluster the same weight. \PC{} is primary (\ES{} lets ConspiracyCorr's nine clusters count as much as DICES' 498); both are reported. A uniform predictor gives the absolute baseline (TVD .356 under \ES{}, .394 under \PC{}). Because TVD rewards matching spread, we also report modal accuracy (whether the predicted mode is the human mode),
-within-item Spearman correlation, and an entropy-matched variant whose
-temperature, fitted on the other sources, gives each checkpoint the human
-answers' spread.
+The loss is $\ell_{ei}=\TVD(\mathbf p_{ei},\mathbf y_i)=
+\tfrac12\sum_k|p_{eik}-y_{ik}|$ between the model distribution
+$\mathbf p_{ei}$ and the human distribution $\mathbf y_i$ (0 for identical, 1
+for disjoint distributions), averaged over items within a cluster and then
+over clusters within a source. Our primary \emph{pooled-cluster} (\PC{})
+weighting gives every cluster the same weight; \emph{equal-source} (\ES{})
+weighting gives each source one fifth, so ConspiracyCorr's nine clusters count
+as much as DICES' 498. A uniform predictor scores .356 (\ES{}) and .394
+(\PC{}). Because TVD rewards matching the spread of the human answers, not only
+their order, we also report modal accuracy (whether the predicted mode is the
+human mode), within-item Spearman correlation, and an \emph{entropy-matched}
+variant whose softmax temperature, fitted on the other sources, gives each
+checkpoint the human answers' spread.
 
-A \emph{unit} is one pair under one weighting (30 units), a \emph{cell} one unit under one readout, and each readout names a winner for a unit: the side its 95\% interval favors (written as that side's letter), or a tie ($\circ$) when the interval includes zero. Two readouts \emph{change} a unit when they name different winners, a tie included; they \emph{flip} it when they name opposite sides and the paired difference between the two gaps is at least .05 TVD; the change is \emph{decisive} when they name opposite sides and both gaps are at least .05. \emph{Coverage} is the probability mass a checkpoint places, at the prefix-final position, on the distinct first candidate tokens; a label readout is full-mass at .5 or more and a \emph{remainder} below .05. As a worked example, take the Mistral-7B pair in own serialization. Under \ES{} weighting the first-token and summed readouts put the Base parent ahead by .067 and .068 TVD while the length-normalized readout puts Instruct ahead by .052: the winners are opposite and both gaps exceed .05, so this unit counts as changed and as a decisive reversal. Under \PC{} weighting all three readouts favor Instruct (by .043, .037, and .114), so that unit does not change.
+A \emph{unit} is one pair under one weighting (30 units) and a \emph{cell} one
+unit under one readout. In each cell the readout names a \emph{winner}: the
+side its 95\% interval favors (written as that side's initial), or a tie
+($\circ$) when the interval includes zero. Two readouts \emph{change} a unit
+when they name different winners, a tie included; the change is a
+\emph{decisive reversal} when they name opposite sides and both gaps are at
+least .05 TVD. For example, for Mistral-7B in own serialization under
+\ES{} weighting, the first-token and summed readouts favor the Base parent by
+.067 and .068 TVD and the length-normalized readout favors Instruct by .052: a
+decisive reversal. Under \PC{} weighting all three favor Instruct (by .043,
+.037, and .114), so that unit does not change.
 
-\subsection{Uncertainty and execution}
+\subsection{Uncertainty and implementation}
 \label{sec:execution}
 
-Every checkpoint is evaluated once, deterministically, so the only sampling
-uncertainty we quantify is over items: 10,000 cluster-bootstrap resamples within each source \citep{field2007bootstrapping,miller2024adding}, with one set of draws shared
-across both checkpoints and all readouts of a pair, so that all intervals are
-paired. The .05 decisive floor was fixed before the extended panel was run; it is about twice the cross-implementation floor of .027, and by a power simulation it operates at about .06 (a true reversal of $\pm.06$ is detected in 85\% of resampled frames, one of $\pm.05$ in a tenth). Differences between rows of Table~\ref{tab:what-changes} are judged by a paired bootstrap over the ten model families and by an exact sign-flip test over the per-family contributions, whose smallest attainable $p$ is $2/2^k$ when $k$ families contribute; we call a difference \emph{separable} when the interval excludes zero and the test rejects at .05. The no-space, plain-prefix, and own-serialization columns, the coverage and above-uniform gates of Section~\ref{sec:reduction}, the family bootstrap, and the human reference were specified after the pre-specified column's counts were known (Appendix Table~\ref{tab:timing}), so comparisons between rows are descriptive. Every count's robustness to the floor, the loss, the respondent count, and family resampling is in Appendix~\ref{app:reimpl} (Table~\ref{tab:appendix-index}).
+Every checkpoint is evaluated once, deterministically, so the only uncertainty
+we quantify is over items: 10,000 cluster-bootstrap resamples within each
+source \citep{field2007bootstrapping,miller2024adding}, with the same draws for
+both checkpoints and all readouts of a pair, so all intervals are paired. The
+.05 threshold was fixed before the extended panel was run. It is about twice
+the largest loss difference between our two implementations (.027 TVD), and
+because both gaps must clear it, it acts like a threshold of about .06: a power
+simulation detects a true reversal of $\pm.06$ in 85\% of resampled frames but
+one of $\pm.05$ in only a tenth.
 
-Every result in Section~\ref{sec:results} comes from a same-team re-implementation written from Appendix~\ref{app:prompts}, run with AI assistance in a separate session; it reproduces the original panel's decisive comparisons cell for cell, with losses within .027 TVD (the original numbers were visible during that check; Appendix~\ref{app:compute}). No human distribution enters a prompt (except the five held-out modes of the few-shot diagnostic, Appendix Table~\ref{tab:fewshot}), and there is no prompt search.
+Differences between rows of Table~\ref{tab:what-changes} are judged by a paired
+bootstrap over the ten model families and an exact sign-flip test over
+per-family contributions (smallest attainable $p$: $2/2^k$ with $k$
+contributing families); a difference is \emph{separable} when the interval
+excludes zero and the test rejects at .05. The no-space, plain-prefix, and
+own-serialization columns, the coverage and above-uniform filters, the family
+bootstrap, and the human reference were specified after the pre-specified
+column's counts were known (Appendix Table~\ref{tab:timing}), so comparisons
+between rows are descriptive. Appendix Table~\ref{tab:appendix-index} indexes
+all robustness checks.
+
+All results in Section~\ref{sec:results} come from a second implementation
+that the same team wrote from the specification in
+Appendix~\ref{app:prompts}, with AI assistance and in a separate session. It
+reproduces every decisive comparison of the original five-pair panel, with
+losses within .027 TVD (the original numbers were visible during this check;
+Appendix~\ref{app:compute}). Apart from five held-out human modes shown as
+few-shot demonstrations (Appendix Table~\ref{tab:fewshot}), no prompt contains a
+human distribution, and there was no prompt search.
 
 \section{Results}
 \label{sec:results}
@@ -213,142 +367,375 @@ Every result in Section~\ref{sec:results} comes from a same-team re-implementati
 
 \input{tables/what_changes_table.tex}
 
-\paragraph{Changing only the reduction rarely reverses a large gap, but how rarely depends on the condition.} Across the three same-tensor readouts, about half of the 30 units change winner in every condition, many of them among small gaps. Decisive reversals are rarer: 4 of 30 in own serialization, 7 under the controlled shared template with no-space candidates (4 of 15 pairs), 3 with space-prefixed candidates, and 1 under the plain prefix (Figure~\ref{fig:fifteen}). The family-bootstrap intervals on these counts are wide ([0,9], [2,15], and [0,8] units in the first three conditions), so the panel bounds the rate rather than pins it, and the count moves with the criterion: adding the character-normalized readout raises the decisive counts to 8, 10, and 4 (the plain count stays at 1), the Brier score to 8, 10, and 8 (first three conditions), and the paired-difference criterion counts 9, 10, 9, and 4 flips (Appendix Tables~\ref{tab:what-changes-full}, \ref{tab:pair-family-counts}, \ref{tab:proper-scores}). Most of these reversals are not well posed: of the 4, 7, 3, and 1 decisive reversals, 2, 4, 2, and 1 involve a first-token readout whose coverage is below .05, and when both checkpoints clear a coverage of .5 the reduction reverses one unit of 26 in own serialization, two of 8 with no-space candidates, and none of 25 under the plain prefix; with both checkpoints also beating a uniform predictor (4 to 6 units per condition) at most one reverses. Without Qwen2.5-7B, whose gaps move by up to .135 under FP32, the counts fall by at most two; the largest movement between two reductions is .41 TVD (OLMo-2-13B, no-space candidates, summed minus first token; Appendix Tables~\ref{tab:own-absolute}, \ref{tab:gap-changes-15}).
+Table~\ref{tab:what-changes} varies one element at a time and counts the units
+whose winner changes.
 
-\paragraph{Which string is scored changes more comparisons.} Scoring the option text alone instead of the ``\texttt{ID<TAB>option}'' string changes 20, 26, and 24 units (8, 10, and 12 decisively) against the reduction's 13, 14, and 14 (first three conditions). The advantage is separable under the shared template but not in own serialization, and it rests on few families: the sign-flip $p$ of .03 is the test's floor with six contributing families, and it rises to .06 and .09 if Qwen2.5-14B-Instruct's two families are merged into nine, and to .06 for the matched-instruction variant of the string (Appendix Tables~\ref{tab:family-boot-diff-merged}, \ref{tab:family-boot-events}). The text-only string is, however, a remainder readout everywhere: its first-token coverage is at most .19 (Appendix Table~\ref{tab:events-coverage}), and full-string coverage cannot exceed it. Comparing one change of reduction against one change of string without the first token, the string still changes more units under the shared template ($+12$ to $+13$, $p\le.03$) but in own serialization only under the length-normalized readout, and not separably (Appendix Table~\ref{tab:matched-contrast}). The one alternative string that is full-mass in the same condition as the default string, the ID alone in own serialization (25 of 30 entries at .5 or more), changes 13 units and 5 decisively, about as many as the reduction (13 and 4).
+\paragraph{The reduction often changes a winner but rarely reverses a large gap.}
+Across the three same-tensor reductions, about half of the 30 units change
+winner in every condition, many of them among small gaps that move into or
+out of a tie. Decisive reversals are rarer: 4 of 30 in own serialization, 7
+with the shared template and no-space candidates (4 of 15 pairs), 3 with
+space-prefixed candidates, and 1 under the plain prefix
+(Figure~\ref{fig:fifteen}). The largest movement of a gap between two
+reductions is .41 TVD (OLMo-2-13B, no-space candidates, summed minus first
+token; Appendix Table~\ref{tab:own-absolute}).
 
-\paragraph{Source composition and sharpness change as many comparisons, and sharpness leads on opinion items.} Omitting DICES, one of the two 500-item sources, changes 18, 12, 14, and 17 units (3, 3, 1, and 1 decisively), about as many as the reduction and no more decisively; the other single-source omissions change 2 to 11 units, none decisively (Appendix Table~\ref{tab:frame-per-omission}). Matching each checkpoint's sharpness to the human answers' entropy changes 11, 13, 19, and 20 units (1, 5, 5, and 1 decisively) in the main frame, but on the two opinion sources alone it changes more units than any other manipulation (28, 21, and 26, with 12, 12, and 11 decisive; Appendix Table~\ref{tab:opinion-events}), and likewise on the items with at least 100 respondents. Neither lever, nor the serialization, is separable from the reduction (Appendix Table~\ref{tab:family-boot-diff}).
+\paragraph{Half or more of the decisive reversals involve a low-coverage readout.}
+Of the 4, 7, 3, and 1 decisive reversals, 2, 4, 2, and 1 involve a first-token
+readout whose coverage is below .05. When both checkpoints have a coverage of
+at least .5, the reduction reverses one unit of 26 in own serialization, two
+of 8 with no-space candidates, and none of 25 under the plain prefix; if both
+must also beat the uniform predictor (4 to 6 units per condition), at most one
+does.
 
-Two caveats apply to every count: winner counts miss magnitude (Appendix Table~\ref{tab:magnitude-crossing}), and manipulations act through pair-specific responses (a sum-of-squares partition attributes 51\% of the variance in gaps to pair identity and 2.5\% to the readout main effect). Appendix~\ref{app:reimpl} collects every row, interval, and recount, indexed by claim in Table~\ref{tab:appendix-index}.
+\paragraph{The scored string changes more winners, again through low coverage.}
+Scoring the option text alone instead of the ``\texttt{ID<TAB>option}''
+string changes 20, 26, and 24 units (8, 10, and 12 decisively) in the first
+three conditions, against the reduction's 13, 14, and 14. The difference is
+separable under the shared template but not in own serialization, and it rests
+on few families: $p=.03$ is the smallest attainable with six contributing families,
+and $p$ rises to .06--.09 when Qwen2.5-14B-Instruct's two families are merged
+or the instruction also asks for the option text (Appendix
+Tables~\ref{tab:family-boot-diff-merged}, \ref{tab:family-boot-events}). The
+option text is also a low-coverage string: its first-token coverage is at most
+.19 (Appendix Table~\ref{tab:events-coverage}), and full-string coverage cannot
+exceed it. Comparing one change of string with one change of reduction,
+without the first-token readout, the string still changes more units under the
+shared template ($+12$ to $+13$, $p\le.03$) but not separably in own
+serialization (Appendix Table~\ref{tab:matched-contrast}). The only
+alternative string with high coverage where the default string also has it,
+the ID alone in own serialization, changes 13 units (5 decisively), about as
+many as the reduction (13 and 4).
+
+\paragraph{Source composition and sharpness change about as many winners.}
+Omitting DICES, a 500-item source, changes 18, 12, 14, and 17
+units (3, 3, 1, and 1 decisively); the other single-source omissions change 2
+to 11, none decisively (Appendix Table~\ref{tab:frame-per-omission}). Matching
+each checkpoint's sharpness to the entropy of the human answers changes 11,
+13, 19, and 20 units (1, 5, 5, and 1 decisively); on the two opinion sources
+alone it changes more units than any other manipulation (28, 21, and 26, with
+12, 12, and 11 decisive; Appendix Table~\ref{tab:opinion-events}), as it does
+on the items with at least 100 respondents. Neither lever, nor the serialization, is
+separable from the reduction (Appendix Table~\ref{tab:family-boot-diff}).
+
+\paragraph{How firm are these counts?}
+The family-bootstrap intervals on the decisive counts are wide ([0,9], [2,15],
+and [0,8] in the first three conditions), so the panel bounds the rates rather
+than pins them. The counts also move with the criterion: adding the
+character-normalized reduction gives 8, 10, 4, and 1 decisive reversals; the
+Brier score instead of TVD gives 8, 10, and 8; and requiring opposite winners
+with a paired gap difference of at least .05 gives 9, 10, 9, and 4 (Appendix
+Tables~\ref{tab:what-changes-full}, \ref{tab:pair-family-counts},
+\ref{tab:proper-scores}). Without Qwen2.5-7B, whose gaps move by up to .135
+under FP32, the counts fall by at most two. Winner counts also ignore magnitude
+(Appendix Table~\ref{tab:magnitude-crossing}), and the manipulations act
+mostly through pair-specific responses: pair identity explains 51\% of the
+variance in gaps, the readout's main effect 2.5\%.
 
 \fifteenforest
-\subsection{First-token scoring under a chat template reads a remainder}
+\subsection{Under a chat template, first-token scoring reads almost no probability}
 \label{sec:coverage}
 
-After the assistant header a chat model writes no space, so under the shared chat template, where every candidate begins with a space, ``\texttt{\char32 A}'' is a token it almost never produces there: coverage is .02 or less for 28 of the 30 checkpoint entries (15 pairs, two members each; Appendix Table~\ref{tab:coverage}). With no-space candidates the eight Instruct checkpoints are at .90 to 1.00 but their Base parents at .01 to .57; under the plain prefix seven of the eight Base parents keep at least half of their mass. Full-string readouts do not restore the mass: under the chat template the total probability of the $K_i$ candidate strings is at most .021 for every entry but Mistral-Instruct (Appendix Table~\ref{tab:fullstring-coverage}), so summed and length-normalized scores compare continuation likelihoods, not answer mass. One in-context demonstration restores coverage in five of six pair--serialization conditions but moves gaps by up to .31 TVD (Appendix Table~\ref{tab:fewshot}).
+After the assistant header, a chat model starts its reply without a space.
+Every candidate of the shared chat template, however, begins with one, so its
+first token, such as ``\texttt{\char32 A}'', is almost never produced there:
+coverage is .02 or less for 28 of the 30 pair members (Appendix
+Table~\ref{tab:coverage}). With no-space candidates, the eight Instruct
+checkpoints reach .90 to 1.00 but their Base parents only .01 to .57; under
+the plain prefix, seven of the eight Base parents keep at least half of their
+probability on the labels. Scoring the full string does not help: under the chat template the $K_i$ candidate strings
+receive at most .021 for every pair member but Mistral-7B-Instruct
+(Appendix Table~\ref{tab:fullstring-coverage}), so summed and
+length-normalized scores compare the likelihoods of improbable
+continuations, not answer probabilities. One in-context demonstration restores
+coverage in five of six pair--serialization conditions but moves gaps by up to
+.31 TVD (Appendix Table~\ref{tab:fewshot}).
 
-The remainder is a harness property as much as a renderer property. With a chat template OLMES puts a space before the choice and lm-evaluation-harness none \cite{eval-harness,sanz-guerrero-etal-2025-mind}, and both move the template's trailing whitespace onto the continuation and encode prefix and candidate jointly. Run unmodified on three pairs, they reproduce our coverage to within .05 for 11 of the 12 checkpoint entries (the exception is a no-space Mistral-7B-Instruct cell whose candidate lacks SentencePiece's word-boundary marker) and our summed winners in 11 of the 12 harness winner cells.
+\paragraph{Public harnesses behave the same way.}
+With a chat template, OLMES puts a space before each choice and
+lm-evaluation-harness none \cite{eval-harness,sanz-guerrero-etal-2025-mind};
+both move the template's trailing whitespace onto the continuation and
+tokenize prompt and candidate jointly. Run unmodified on three pairs, they
+reproduce our coverage to within .05 for 11 of 12 pair members (the exception
+is a no-space Mistral-7B-Instruct cell) and our summed-readout winners in 11 of
+12 cells.
 
-For the Qwen2.5-7B pair the prefix ends in \texttt{<|im\_start|>assistant\textbackslash n}, so the scored ids of the second candidate are 198, 425, 197 (\texttt{\textbackslash n}, \texttt{\char32 B}, \texttt{\textbackslash t}): the newline, identical for every candidate, is scored first, a label readout taken there is uniform, and the label is scored second; this happens for 9 of the 15 pairs. For the harness's summed score (\texttt{acc}) the newline's log-probability cancels in the softmax over options, so the summed winners of those nine pairs are unchanged; what the rule changes is \texttt{acc\_norm}, whose divisor varies across candidates, and any label or first-token readout. For the five OLMo-2 pairs the joint encoding fuses the newline with the prefix's last token, so the slice starts at the label and the model is conditioned on the separately encoded prefix without the newline, a change to the prompt itself (Appendix Table~\ref{tab:joint-example}). Replicated on all fifteen pairs (the harness runs cover three pairs, none of them OLMo-2), the rule changes 4 of 30 units under the summed or length-normalized readout, none decisively, but moves the OLMo-2-7B summed gaps by up to .28 and reverses the OLMo-2-13B summed \PC{} gap ($-.020$ to $+.153$). We release an opt-in patch for lm-evaluation-harness that keeps the trailing whitespace in the prefix (or moves only spaces, never newlines), counts the requests whose joint encoding breaks the prefix boundary, and writes per-token scores, from which the first-token readout and coverage follow; with its options off it reproduces the unpatched harness exactly (Appendix~\ref{app:harness-patch}).
+\paragraph{Moving the whitespace has side effects.}
+For 9 of the 15 pairs, the moved newline becomes the first scored token: for
+Qwen2.5-7B, whose prompt ends in
+\texttt{<|im\_start|>assistant\textbackslash n}, the second candidate is
+scored as ids 198, 425, 197 (\texttt{\textbackslash n}, \texttt{\char32 B},
+\texttt{\textbackslash t}). The newline is identical for every candidate, so a
+label readout taken there is uniform. The summed score (\texttt{acc}) is
+unaffected, because the newline's log-probability cancels in the softmax, but
+\texttt{acc\_norm}, whose divisor differs across candidates, and any
+first-token readout change. For the five OLMo-2 pairs, joint tokenization
+instead merges the newline into the prompt's last token, and the newline
+vanishes from the model's input, a change to the prompt itself (Appendix
+Table~\ref{tab:joint-example}). Replicating the rule in our scorer for all 15
+pairs (the harness runs cover no OLMo-2 pair) changes 4 of 30 units under the
+summed or length-normalized readout, none decisively, but moves the OLMo-2-7B
+summed gaps by up to .28 and reverses the OLMo-2-13B summed \PC{} gap
+($-.020$ to $+.153$). Our opt-in patch for lm-evaluation-harness keeps the
+trailing whitespace in the prompt (or moves only spaces), counts requests
+whose joint encoding breaks the prompt boundary, and writes per-token scores
+for the first-token readout and coverage; with its options off it reproduces
+the unpatched harness exactly (Appendix~\ref{app:harness-patch}).
 
-\subsection{Two survey-fine-tuned families under their own protocols}
+\subsection{Survey-fine-tuned checkpoints under their own formats}
 \label{sec:socrates}
 
 \input{tables/socrates_readouts_table.tex}
 
-Socrates was trained to answer with an integer, so the letter-ID candidates
-of the shared prompt are a format it never saw.
-In Table~\ref{tab:socrates-readouts} the readouts that favor the parent are those in which the scored string continues past an answer ID: summed and
-length-normalized scoring with letter IDs ($+.213$, $+.208$ under \PC{}) or integer IDs, and DC-PMI, in all of which Socrates is worse than a uniform predictor. With integer IDs and no leading space, Socrates' own format (unlike its own serialization, which uses letter IDs), both checkpoints place essentially all of their mass on the label tokens (coverage at least .999; Appendix Table~\ref{tab:coverage}); there the first-token readout favors Socrates and the summed readout, which continues past the ID, favors the parent. When the option text is scored on its own, Socrates wins under all three
-reductions ($-.228$, $-.208$, $-.188$), and it wins the exact version of its native protocol by $-.159$ (\ES{}) and $-.066$ (\PC{}), a margin that is mostly spread. The first-to-summed change shifts the Socrates gap by $+.274$ (\PC{}) through Socrates' own loss; a token-position trace (Appendix Figure~\ref{fig:dices} and Table~\ref{tab:positions-all}) locates 61\% of the DICES gap increase at the tab after the answer ID, which moves Socrates from better than uniform to worse. The penalty is concentrated on DICES ($+.673$ there; $+.000$ and $+.019$ without it) but recurs on both held-out sources, and only a reversed option order removes it (Appendix~\ref{app:diagnostics}). Socrates-SFT never writes a valid probability vector, so the benchmark's protocol for instruction-tuned models cannot score it at all.
+Socrates was trained to answer with an integer, so the letter IDs of the
+shared prompt are a format it never saw. In
+Table~\ref{tab:socrates-readouts}, the readouts that favor the parent are
+those in which the scored string continues past the answer ID: summed and
+length-normalized scoring with letter IDs ($+.213$ and $+.208$ under \PC{}) or
+integer IDs, and DC-PMI; under all of them Socrates is worse than the uniform
+predictor. With integer IDs and no leading space (Socrates' own format; our
+own-serialization condition keeps letter IDs), both checkpoints place
+essentially all of their probability on the label tokens (coverage at least
+.999); there the first-token readout favors Socrates and the summed readout,
+which continues past the ID, favors the parent. When the option text alone is
+scored, Socrates wins under all three reductions ($-.228$, $-.208$, $-.188$
+under \PC{}), and it wins the exact version of its native protocol by $-.159$
+(\ES{}) and $-.066$ (\PC{}), but mostly through flatter predictions: after
+sharpness matching the margin shrinks to .02 TVD, and to a tie under \ES{}.
+Socrates-SFT never writes a valid probability vector, so the benchmark's
+protocol for instruction-tuned models cannot score it at all.
 
-A second survey-fine-tuned family, SubPOP \cite{suh2025subpop}, a LoRA adapter on Mistral-7B-v0.1 trained with lettered options, wins in all 48 cells of the readouts it can be scored under (raw and entropy-matched; $-.05$ to $-.18$ under \PC{}; Appendix Table~\ref{tab:subpop}), a matched interface where Socrates' is mismatched; its margin grows after entropy matching in 23 of the 24 readout--weighting cells, so it is preference rather than spread.
+\paragraph{One token explains most of the loss.}
+Moving from the first-token to the summed readout raises the Socrates gap by
+.274 (\PC{}), almost entirely through Socrates' own loss. A token-position
+trace (Appendix Figure~\ref{fig:dices} and Table~\ref{tab:positions-all})
+places 61\% of the increase on DICES at the tab after the answer ID: Socrates
+strongly prefers a tab after one particular ID, and in the published option
+order that ID labels an option chosen by 1.8\% of DICES respondents, so the tab
+alone moves Socrates from better than the uniform predictor to worse there.
+The penalty is concentrated on DICES (summed \PC{} gap $+.673$ there; $+.000$
+under \ES{} and $+.019$ under \PC{} without DICES) but recurs on both held-out
+sources, and only reversing the option order removes it
+(Appendix~\ref{app:diagnostics}).
+
+\paragraph{A second family.}
+SubPOP \cite{suh2025subpop}, a LoRA adapter on Mistral-7B-v0.1 trained with
+lettered options, sees a matched interface where Socrates sees a mismatched
+one. It wins in all 48 cells of the readouts it can be scored under (raw and
+entropy-matched; $-.05$ to $-.18$ under \PC{}; Appendix Table~\ref{tab:subpop}),
+and its margin grows after entropy matching in 23 of the 24 readout--weighting
+cells, so it reflects better preferences rather than a better-matched spread.
 
 \subsection{Absolute fit and the benchmark's protocol}
 \label{sec:absolute}
 
-Comparative gaps do not certify a useful simulator: at temperature one, 112 of 180 same-tensor losses under the chat template and 79 of 180 in own serialization exceed the uniform baseline; on the items with at least 100 respondents 164 and 139 of 180 do, and no unit there has both checkpoints beating it under all three readouts (Appendix Table~\ref{tab:uniform-floor}). A human reference bounds what any predictor could reach: two fresh samples of the same size drawn from the published shares differ by .028 TVD on ESS, .040 on DICES, .116 on NumberGame, and .031 on ConspiracyCorr, whereas the lowest same-tensor loss of any checkpoint in its own serialization is .30, .11, .20, and .18 there (Appendix Table~\ref{tab:human-ceiling}). The Qwen-14B parent's written JSON vectors score .202 under \PC{}, better than every likelihood readout (Appendix Table~\ref{tab:generation}), and .183 on the four sources with respondent counts, 2.7 times their pooled reference of .068.
+\paragraph{Many losses are worse than uniform.}
+A favorable gap does not make either checkpoint a useful simulator: at
+temperature one, 112 of the 180 same-tensor losses under the shared chat
+template and 79 of 180 in own serialization are worse than the uniform
+predictor; on the items with at least 100 respondents, 164 and 139 of 180 are,
+and in own serialization no unit has both checkpoints beating it under all
+three reductions (Appendix Table~\ref{tab:uniform-floor}). Models are also far
+from a human reference: two fresh samples of the same size drawn from the
+published shares differ by .028 TVD on ESS, .040 on DICES, .116 on NumberGame,
+and .031 on ConspiracyCorr, whereas the lowest same-tensor loss of any
+checkpoint in its own serialization is .30, .11, .20, and .18 there (Appendix
+Table~\ref{tab:human-ceiling}). The Qwen-14B parent's verbalized JSON vectors
+score .202 under \PC{}, better than any likelihood readout (Appendix
+Table~\ref{tab:generation}), and .183 on the four sources with respondent
+counts, 2.7 times their pooled human reference of .068.
 
-SimBench scores base models by next-token label probabilities and instruction-tuned models by verbalized vectors. Our renderer reproduces its prompts byte for byte but adds the assistant header for chat models, which the released token-probability code omits; run as released, that path moves the SimBench score (100 at a perfect match, 0 at the uniform predictor) by 24 to 76 points, and with the header the two agree; published chat-model scores use verbalized vectors and are unaffected (Appendix Table~\ref{tab:released-scorer}).
+\paragraph{SimBench's released code.}
+Our renderer reproduces SimBench's prompts byte for byte but adds the
+assistant header for chat models, which the released token-probability code
+omits. Run as released, that path moves the SimBench score (100 at a perfect
+match, 0 at the uniform predictor) by 24 to 76 points; with the header the two
+agree. Published chat-model scores use verbalized vectors and are unaffected
+(Appendix Table~\ref{tab:released-scorer}).
 
-Under the next-token readout alone Base beats Instruct in five of the eight Base--Instruct pairs under \PC{} and six under \ES{}; under the benchmark's protocol with SimBench's prompt Instruct is closer in seven of the eight under \PC{} and three under \ES{}, with three ties and two Base wins. Instruct's next-token distributions are far sharper than Base's; after entropy matching four of the five Base wins disappear and modal accuracy favors Instruct in six, so the benchmark's own protocol, not the common next-token readout, agrees with the sharpness-matched and modal-accuracy verdicts (Appendix Tables~\ref{tab:protocol-audit}, \ref{tab:simbench-protocol}). On the two opinion sources alone the agreement weakens: Base wins all eight next-token comparisons; entropy matching hands five (\ES{}) or four (\PC{}) to Instruct; and the verbalized protocol gives Instruct four of seven under the controlled prompt (\PC{}) and one of eight under SimBench's prompt (four Base wins), though five of eight after entropy matching (Appendix Table~\ref{tab:protocol-opinion}). Such agreement between a protocol and a diagnostic is consistency, not validation.
+\paragraph{The benchmark's protocol and the next-token readout disagree.}
+Under the next-token readout alone, Base beats Instruct in five of the eight
+Base--Instruct pairs under \PC{} (six under \ES{}); under the benchmark's
+protocol (Base by next-token probabilities, Instruct by verbalized vectors;
+SimBench's prompt), Instruct is closer in seven of the eight under \PC{}, and
+in three under \ES{} (three ties, two Base wins). Instruct's next-token distributions are far
+sharper than Base's: after entropy matching four of the five Base wins
+disappear, and modal accuracy favors Instruct in six pairs. So the benchmark's
+own protocol, not the common next-token readout, agrees with the
+sharpness-matched and modal-accuracy verdicts (Appendix
+Tables~\ref{tab:protocol-audit}, \ref{tab:simbench-protocol}). On the two
+opinion sources alone the agreement weakens: Base wins all eight next-token
+comparisons, entropy matching hands four or five of them to Instruct, and the
+verbalized protocol favors Instruct in four of seven pairs with the controlled
+prompt but in one of eight with SimBench's prompt (Appendix
+Table~\ref{tab:protocol-opinion}). Agreement between a protocol and a
+diagnostic shows consistency, not validity.
 
 \section{Recommendations}
 \label{sec:recommendations}
 
 \begin{enumerate}[leftmargin=*,itemsep=1pt,topsep=2pt]
-\item \textbf{Name the scored string, pre-specify it, and match it to the checkpoint's protocol}: score each checkpoint under its own protocol and both under a shared full-mass string; a reported gain should survive both and be shown next to the uniform baseline and the human reference (Appendix Table~\ref{tab:human-ceiling}).
-\item \textbf{Report the uniform baseline, the coverage at the label position, the encoding rule, and the space convention.} Check the convention by encoding the prefix alone and with the candidate (Appendix Table~\ref{tab:tokenization-boundary}); below .5 coverage report the checkpoint's own protocol or a shared full-mass string instead of a label readout; under a chat template keep the template's trailing newline in the prefix (the patch's \texttt{move\_only\_trailing\_spaces} or \texttt{keep\_trailing\_whitespace} option).
-\item \textbf{Report every reduction the stored scores allow}: at least \texttt{acc}, \texttt{acc\_norm}, and \texttt{acc\_mutual\_info} (Appendix Table~\ref{tab:harness-names}) and, with the patch's per-token output, the first-token readout and coverage.
+\item \textbf{Name the scored string, specify it in advance, and match it to each checkpoint's protocol.} Score each checkpoint under its own protocol and both under a shared high-coverage string; a reported gain should survive both and be shown next to the uniform baseline and the human reference (Appendix Table~\ref{tab:human-ceiling}).
+\item \textbf{Report the uniform baseline, the coverage at the label position, the tokenization rule, and the space convention.} Check the convention by tokenizing the prompt alone and with the candidate (Appendix Table~\ref{tab:tokenization-boundary}). Below a coverage of .5, report the checkpoint's own protocol or a shared high-coverage string instead of a label readout. Under a chat template, keep the template's trailing newline in the prompt (the patch's \texttt{move\_only\_trailing\_spaces} or \texttt{keep\_trailing\_whitespace} option).
+\item \textbf{Report every reduction the stored scores allow}: at least \texttt{acc}, \texttt{acc\_norm}, and \texttt{acc\_mutual\_info} (Appendix Table~\ref{tab:harness-names}) and, with the patch's per-token output, the first-token readout and its coverage.
 \item \textbf{Report a scale-free measure or a fitted temperature} next to TVD.
-\item \textbf{Keep invalid outputs with bounds}, and report both weightings and leave-one-out results.
-\item \textbf{Report the numerical precision and attention kernel, and rerun cells near the floor in FP32}; the arithmetic path moves one pair's gaps by up to .135 TVD.
+\item \textbf{Keep invalid outputs, with bounds}, and report both weightings and leave-one-source-out results.
+\item \textbf{Report the numerical precision and attention implementation, and rerun cells near the threshold in FP32}: the arithmetic path alone moves one pair's gaps by up to .135 TVD.
 \end{enumerate}
-The scoring contract, task files, and patch are released under the MIT license (data terms in Appendix~\ref{app:sources}). In sum, the reduction rarely decides a comparison by itself; the scored string, the serialization, and the sharpness can; and a comparison is a statement about its readout until the readout is reported.
+The scoring specification, task files, and patch are released under the MIT
+license (data terms in Appendix~\ref{app:sources}). In sum, the reduction
+alone rarely decides a comparison; the scored string, the serialization, and
+the sharpness can; and a comparison is a statement about its readout until the
+readout is reported.
 
 \FloatBarrier
 
 \section*{Limitations}
 
 \paragraph{Scope of the panel.}
-Fifteen pairs and 23 distinct checkpoints are a convenience sample of publicly
-released, locally runnable models. Three survey-fine-tuned checkpoints (Socrates-SFT and -DPO among the 23, and the SubPOP adapter on Mistral-7B-v0.1 in a sixteenth pair outside the counts) and two
-behavioral mid-training checkpoints (OSim-mid) are the only ones trained on
-human response data; SubPOP could be scored under the shared plain prefix
-and SimBench's next-token readout but not under its own protocol, which
+The 15 pairs and 23 distinct checkpoints are a convenience sample of publicly
+released models that we could run locally. Only five checkpoints were trained
+on human response data: three survey-fine-tuned ones (Socrates-SFT and
+Socrates-DPO among the 23, and the SubPOP adapter on Mistral-7B-v0.1 in a
+sixteenth pair outside the counts) and two behavioral mid-training
+checkpoints (OSim-mid). SubPOP could be scored under the shared plain prefix
+and SimBench's next-token readout, but not under its own protocol, which
 conditions on a demographic attribute question that SimBench's population
-descriptions do not supply; no checkpoint of
+descriptions do not supply. No checkpoint of
 \citet{cao-etal-2025-specializing} is released, and Gemma-2-9B was
-inaccessible (gated repository). The pairs differ
-in size, data, and recipe, so nothing here estimates the effect of a training
-method in general; SubPOP differs from Socrates in parent type, adapter, and
-label format, so its result shows that a survey-fine-tuned checkpoint need
-not lose under the shared design, not that format alone explains Socrates,
-and its training questions were not scanned for overlap. Our finding about Socrates is that it wins under its own
-protocol and loses under a mismatched one; it rests on one SFT checkpoint
-whose DPO sibling does not share the habit, its exact native margin shrinks
-to .02 TVD after sharpness matching and is a tie under \ES{}, its native
-prompt receives SimBench's group description in place of the individual
-profile it was trained on, and we do not evaluate its reported gains on its
-own benchmark. Nine extension checkpoints were loaded from their default
-branch; the commits they resolved to are listed in Appendix
-Table~\ref{tab:extension-revisions}.
+inaccessible (gated repository). The pairs differ in size, data, and training
+recipe, so nothing here estimates the effect of a training method in general.
+SubPOP differs from Socrates in parent type, adapter, and label format, so its
+result shows that a survey-fine-tuned checkpoint need not lose under the
+shared design, not that format alone explains Socrates' result; its training
+questions were not scanned for overlap with ours. Our finding about Socrates
+is that it wins under its own protocol and loses under a mismatched one. It
+rests on one SFT checkpoint, whose DPO sibling does not share the habit; its
+exact native margin shrinks to .02 TVD after sharpness matching and is a tie
+under \ES{}; its native prompt receives SimBench's group description instead
+of the individual profile it was trained on; and we do not evaluate its
+reported gains on its own benchmark. Nine extension checkpoints were loaded
+from their default branch; the commits they resolved to are listed in
+Appendix Table~\ref{tab:extension-revisions}.
 
 \paragraph{Scope of the claims.}
-No readout is a model-independent ground truth: first-token scoring is
+No readout is a model-independent ground truth. First-token scoring is
 distorted by label priors \cite{wang-etal-2024-answer-c,zheng2024mcq},
-full-string scoring also measures wording, DC-PMI depends on its premise, and
-verbalized distributions on format following; a study should choose the
-readout that matches its claim, not the one under which its checkpoint
-wins, and this audit ranks no readout by an external criterion of simulation quality; the no-space, plain-prefix, and own-serialization columns of Table~\ref{tab:what-changes} were added at revision, after the shared template's remainder had been diagnosed, without changing any count, and the space column is the pre-specified condition; Section~\ref{sec:absolute} adjudicates one class verdict by sharpness matching and modal accuracy, not the readouts themselves, and that verdict is itself weighting-dependent (Instruct seven of eight under \PC{}, three of eight with three ties under \ES{}).
-Our results do not show that any training method helps or hurts in general,
-nor that Socrates' reported gains are wrong. The frame is SimBench's
-population-level split, whereas Socrates and SubPOP are trained as
-subgroup or individual-level predictors, so their own use case is not
-evaluated here; the text-only string's first-token readout is a remainder in every condition, so its counts rest on the summed and length-normalized readouts; and SubPOP is scored
-only under serializations close to its training format.
+full-string scoring also measures wording, DC-PMI depends on its content-free
+prompt, and verbalized distributions depend on format following. A study
+should choose the readout that matches its claim, not the one under which its
+checkpoint wins, and this audit does not rank readouts by an external
+criterion of simulation quality. The no-space, plain-prefix, and
+own-serialization columns of Table~\ref{tab:what-changes} were added during
+revision, after the low coverage of the shared template had been diagnosed,
+without changing any count; the space column is the pre-specified condition.
+Section~\ref{sec:absolute} settles one class-level verdict by sharpness
+matching and modal accuracy rather than by the readouts themselves, and that
+verdict itself depends on the weighting (Instruct wins seven of eight pairs
+under \PC{}, but three of eight with three ties under \ES{}). Our results do
+not show that any training method helps or hurts in general, nor that
+Socrates' reported gains are wrong. The frame is SimBench's population-level
+split, whereas Socrates and SubPOP are trained as subgroup- or
+individual-level predictors, so their intended use is not evaluated here. The
+text-only string's first-token readout is low-coverage in every condition, so
+its counts rest on the summed and length-normalized readouts; and SubPOP is
+scored only under serializations close to its training format.
 
 \paragraph{Readouts and data.}
 We cover likelihood readouts over ID--option strings, ID-only and text-only
-candidates, DC-PMI under two premises, and the generated-answer readouts of Section~\ref{sec:reductions};
-we do not cover chain-of-thought elicitation or constrained decoding. The
-sampled readouts (50 integers at $T{=}.6$; 32 letters) carry Monte Carlo
-noise and a fixed sampling temperature that the bootstrap does not model; the
-exact native readout removes both for Socrates, and two further seeds move
-the sampled gap by at most .005. Each control was run once with one seed and one paraphrase pair, except the option-order control (five seeds). No question of the seven sources used here appears
-verbatim or as a near duplicate among the questions a fixed parser extracted
-from Socrates' training data (Appendix~\ref{app:sources}); the unparsed rows
-and OSim's mixture were not checked. The frame is
-five SimBench sources, two of them behavioral with 59\% of the pooled-cluster
-weight, and it excludes OpinionQA, Afrobarometer, and Latinobar\'ometro, so
-it is not representative of opinion surveys (Appendix
+candidates, DC-PMI under two content-free prompts, and the generated-answer
+readouts of Section~\ref{sec:reductions}; we do not cover chain-of-thought
+elicitation or constrained decoding. The sampled readouts (50 integers at
+$T{=}.6$; 32 letters) carry Monte Carlo noise and a fixed sampling temperature
+that the bootstrap does not model; the exact native readout removes both for
+Socrates, and two further seeds move the sampled gap by at most .005. Each
+control was run once, with one seed and one paraphrase pair, except the
+option-order control (five seeds). No question of the seven sources used here
+appears verbatim or as a near duplicate among the questions that a fixed
+parser extracted from Socrates' training data (Appendix~\ref{app:sources});
+the unparsed rows and OSim's training mixture were not checked. The frame
+consists of five SimBench sources, two of them behavioral with 59\% of the
+pooled-cluster weight, and it excludes OpinionQA, Afrobarometer, and
+Latinobar\'ometro, so it is not representative of opinion surveys (Appendix
 Tables~\ref{tab:opinion-subset}, \ref{tab:opinion-issp}, and
-\ref{tab:opinion-frame-changes} are the relevant check); equal-source
+\ref{tab:opinion-frame-changes} give the relevant checks). Equal-source
 weighting gives ConspiracyCorr's nine clusters one fifth of the weight, and
-Appendix Table~\ref{tab:flip-accounting} shows which cells depend on a
-single source. The held-out check uses two further sources (ISSP and Jester; MoralMachine's option layout was not parsed
-by the fixed renderer and was excluded rather than guessed). SimBench's
-population-level human shares are treated as fixed targets except in the
-respondent-resampling check of Appendix~\ref{app:resampling} and the human
-reference of Appendix Table~\ref{tab:human-ceiling}, which assume simple random sampling, and TVD
-rewards matching spread as well as preference, which is why we add
-scale-free and entropy-matched measures rather than replace TVD.
+Appendix Table~\ref{tab:flip-accounting} shows which cells depend on a single
+source. The held-out check uses two further sources, ISSP and Jester;
+MoralMachine was excluded, rather than guessed, because the fixed renderer
+could not parse its option layout. SimBench's population-level human shares
+are treated as fixed targets, except in the respondent-resampling check of
+Appendix~\ref{app:resampling} and the human reference of Appendix
+Table~\ref{tab:human-ceiling}, both of which assume simple random sampling.
+TVD rewards matching the spread as well as the preferences, which is why we
+add scale-free and entropy-matched measures rather than replace TVD.
 
 \paragraph{Uncertainty and numerics.}
 Cluster-bootstrap intervals capture sensitivity to which questions are in the
-frame, not uncertainty over sources, prompts, or training. Absolute losses
-reproduce across implementations only to about .03 TVD under bfloat16
-arithmetic, and per-item vectors to a mean TVD of .01 to .10, so cells whose
-gap is below .05 should not be expected to replicate; every decisive cell of the original panel did (Appendix~\ref{app:compute}). FP32 reruns of all 15 pairs move gaps by at most .005 for 13 of them and by up to .135 for Qwen2.5-7B, whose cells are the least reliable of the panel (Appendix Table~\ref{tab:fp32-all}); the FP32 runs also changed hardware, and the generated-answer readouts have no second implementation. With ten families the panel is underpowered for differences between manipulations, and the orderings of Section~\ref{sec:reduction} are descriptive: only the scored string's advantage under the shared template is separable from the reduction by the criterion of Section~\ref{sec:execution} \citep{card-etal-2020-little,dror-etal-2018-hitchhikers}; a bootstrap over 10 checkpoint families is only approximately calibrated and cannot produce events absent from the panel, so the sign-flip $p$ values of Appendix Table~\ref{tab:family-boot-diff} are the safer reading of the row differences; the decisive criterion undercounts reversals near its floor, firing for a true $\pm.05$ reversal in 11\% of resampled frames and for $\pm.07$ in 98\% (Appendix Table~\ref{tab:power}); Qwen2.5-14B-Instruct also belongs to two of the ten families (as the Socrates parent and as the tuned member of the Qwen2.5-14B pair), and merging them into nine moves every interval by at most one unit (event row $p=.06$ and $.09$). SimBench's released shares are used as the target; whether they carry the source studies' design weights is not documented by the benchmark, and the respondent-resampling check of Appendix~\ref{app:resampling} assumes simple random sampling, so a design effect of 1.5 to 2 would widen those intervals by up to 40\%. The entropy-matched
-temperatures are fitted on the other sources of the same frame, which
-leaves them correlated with the evaluation frame through shared clusters of
-similar questions.
+frame, not uncertainty over sources, prompts, or training. Under bfloat16
+arithmetic, absolute losses reproduce across implementations only to about
+.03 TVD and per-item vectors to a mean TVD of .01 to .10, so cells whose gap
+is below .05 should not be expected to replicate; every decisive cell of the
+original panel did (Appendix~\ref{app:compute}). FP32 reruns of all 15 pairs
+move gaps by at most .005 for 13 of them and by up to .135 for Qwen2.5-7B,
+whose cells are the least reliable of the panel (Appendix
+Table~\ref{tab:fp32-all}); the FP32 runs also changed hardware, and the
+generated-answer readouts have no second implementation. With ten families,
+the panel is underpowered for differences between manipulations, and the
+orderings of Section~\ref{sec:reduction} are descriptive: by the criterion of
+Section~\ref{sec:execution}, only the scored string's advantage under the
+shared template is separable from the reduction
+\citep{card-etal-2020-little,dror-etal-2018-hitchhikers}. A bootstrap over 10
+checkpoint families is only approximately calibrated and cannot produce events
+absent from the panel, so the sign-flip $p$-values of Appendix
+Table~\ref{tab:family-boot-diff} are the safer reading of the row
+differences. The decisive criterion undercounts reversals near its threshold,
+firing for a true $\pm.05$ reversal in 11\% of resampled frames and for
+$\pm.07$ in 98\% (Appendix Table~\ref{tab:power}). Qwen2.5-14B-Instruct
+belongs to two of the ten families (as the Socrates parent and as the tuned
+member of the Qwen2.5-14B pair); merging them into nine moves every interval
+by at most one unit (string row: $p=.06$ and $.09$). SimBench does not
+document whether its released shares carry the source studies' design weights,
+and the respondent-resampling check of Appendix~\ref{app:resampling} assumes
+simple random sampling, so a design effect of 1.5 to 2 would widen those
+intervals by up to 40\%. The entropy-matched temperatures are fitted on the
+other sources of the same frame, which leaves them correlated with the
+evaluation frame through shared clusters of similar questions.
 
 \paragraph{Controls.}
 The plain prefix removes the system message together with the chat markup, so
-it does not isolate template tokens; the beginning-of-sequence and
-no-system-message controls separate two of those factors. The coverage statistic is defined at the label position and does not describe later candidate tokens; two public harnesses reproduce it on three pairs, none of them OLMo-2, but their joint encoding scores the template's newline first, so their summed scores include a token ours do not (Appendix Table~\ref{tab:harness}); the OLMo-2 joint-rule numbers come from our replication of the rule, not from the harnesses. The benchmark releases no respondent-level data, so a split-half human reference could not be built, and its projection does not document survey weighting; re-deriving design-weighted ESS targets from the ESS microdata was out of scope. The few-shot diagnostic puts five held-out human modes into the prompt and was run on two pairs; a demonstration answered with a fixed or random option, which would separate format teaching from the human mode, was not run. The two harnesses were run with our prompt as a custom task, not in their shipped multiple-choice configurations, and the harness patch was tested on a probe task with a small model, not on those configurations; the respondent-resampling check covers the chat-template readouts only; and the rows of Table~\ref{tab:what-changes} are compared only through the family bootstrap; the Benjamini--Hochberg family is one row's gap tests, so selecting the largest row is uncorrected. NumberGame's per-item target noise (.08 TVD at a median of 11 respondents) exceeds the decisive floor and DICES' (.03) approaches it; the respondent-floor and target-resampling checks bound but do not remove this. The verbalized readouts are compared on the items each
-checkpoint answers validly, with bounds for the rest; they cannot be computed for checkpoints that never write a vector, and a format the checkpoint does not follow leaves few valid items (Appendix Table~\ref{tab:verbalized-variants}). SimBench's released scorer, run as released on three checkpoints, agrees with ours except on its token-probability path, which omits the assistant header; its verbalized retry loop failed on two of six runs (Appendix Table~\ref{tab:released-scorer}).
+it does not isolate the template tokens; the beginning-of-sequence and
+no-system-message controls separate two of these factors. The coverage
+statistic is defined at the label position and does not describe later
+candidate tokens. Two public harnesses reproduce it on three pairs, none of
+them OLMo-2, but their joint encoding scores the template's newline first, so
+their summed scores include a token that ours do not (Appendix
+Table~\ref{tab:harness}); the OLMo-2 joint-rule numbers come from our
+replication of the rule, not from the harnesses. The benchmark releases no
+respondent-level data, so a split-half human reference could not be built,
+and its projection does not document survey weighting; re-deriving
+design-weighted ESS targets from the ESS microdata was out of scope. The
+few-shot diagnostic puts five held-out human modes into the prompt and was run
+on two pairs; demonstrations answered with a fixed or random option, which
+would separate teaching the format from revealing the human mode, were not
+run. The two harnesses were run with our prompt as a custom task, not in their
+shipped multiple-choice configurations, and the harness patch was tested on a
+probe task with a small model, not on those configurations. The
+respondent-resampling check covers the chat-template readouts only. The rows
+of Table~\ref{tab:what-changes} are compared only through the family
+bootstrap, and the Benjamini--Hochberg family is one row's gap tests, so
+selecting the largest row is uncorrected. NumberGame's per-item target noise
+(.08 TVD at a median of 11 respondents) exceeds the decisive threshold, and
+DICES' (.03) approaches it; the respondent-floor and target-resampling checks
+bound but do not remove this. The verbalized readouts are compared on the
+items each checkpoint answers validly, with bounds for the rest; they cannot
+be computed for checkpoints that never write a vector, and a format that the
+checkpoint does not follow leaves few valid items (Appendix
+Table~\ref{tab:verbalized-variants}). SimBench's released scorer, run as
+released on three checkpoints, agrees with ours except on its
+token-probability path, which omits the assistant header; its verbalized
+retry loop failed on two of six runs (Appendix
+Table~\ref{tab:released-scorer}).
 
 \section*{Ethical Considerations}
 
@@ -362,44 +749,58 @@ Apache or Llama licenses; OLMo's model card additionally flags terms on
 third-party-generated tuning data \cite{olmo2-instruct-model-card}.
 
 Simulated response distributions, even when accurate in aggregate, can flatten
-within-group variation, reify stereotypes, or be mistaken for the views of a
-population, and could be misused for profiling, persuasion, or targeting. Some
-items concern harmful speech, safety judgments, or false beliefs; matching
-their distributions does not endorse their content. The intended use of this
-work is narrow: auditing claims about released checkpoints before such claims
-guide research or deployment. Nothing here validates replacing respondents or
-public consultation with simulations.
+variation within groups, reify stereotypes, or be mistaken for the views of a
+population, and they could be misused for profiling, persuasion, or targeting.
+Some items concern harmful speech, safety judgments, or false beliefs;
+matching their distributions does not endorse their content. The intended use
+of this work is narrow: auditing claims about released checkpoints before such
+claims guide research or deployment. Nothing here validates replacing survey
+respondents or public consultation with simulations.
 
 \paragraph{AI-assistance disclosure.}
 OpenAI Codex assisted with literature discovery, experimental controls, code
 drafting and debugging, experiment execution, statistical analysis, and
-manuscript drafting and editing. The authors are responsible for verifying
-the sources, code, numerical outputs, and final claims; no AI system is an
-author, and no AI-generated content is used as a human label or observation.
+manuscript drafting and editing; Anthropic's Claude assisted with language
+editing of the manuscript. The authors are responsible for verifying the
+sources, code, numerical outputs, and final claims; no AI system is an author,
+and no AI-generated content is used as a human label or observation.
 
 \bibliography{references}
 
 \appendix
+\raggedbottom
+
+\paragraph{Appendix overview.}
+Appendix~\ref{app:sources} describes source selection and the evaluation
+frame; Appendix~\ref{app:prompts} gives the exact prompts and the output
+parser; Appendix~\ref{app:resampling} gives the weighting and the bootstrap.
+Appendices~\ref{app:five-pair-tables}--\ref{app:diagnostics} report the
+original five-pair panel and its Socrates diagnostics, computed by the first
+implementation. Appendix~\ref{app:reimpl} reports every experiment of the
+second implementation, which produced all results in
+Section~\ref{sec:results}; its Table~\ref{tab:appendix-index} maps each
+main-text claim to the tables that support it. Appendix~\ref{app:compute}
+records the design sequence, the compute, and the reproducibility check.
 
 \section{Data and Source Selection}
 \label{app:sources}
 
-Before any model was run, all 20 public SimBench Pop sources were classified
+Before any model was run, we classified all 20 public SimBench Pop sources
 under a fixed rule (Table~\ref{tab:source-dispositions}): a source was admitted
 only if its recorded license terms were unambiguous and its substantive
-content had not been previewed. Every item of an admitted source is assigned,
-except three ESS items whose question text retains an unfilled template
-placeholder such as \texttt{\{do/did\}}; model outputs and losses played no
-role, and excluded sources were not reconsidered afterwards. Three further sources (Jester, ISSP, MoralMachine) met the rule and were
-held in reserve; ISSP and Jester serve as the held-out set of
-Section~\ref{sec:reduction}, and MoralMachine was excluded there because its
-option layout was not parsed. The recorded terms of the pinned projections are
-CC~BY-NC-SA~4.0 for ESS, GlobalOpinionQA, and DICES and CC0~1.0 for NumberGame
-and ConspiracyCorr; these describe the projections we used, not every upstream
-asset. SimBench distinguishes population-level (Pop) from demographically
-grouped (Grouped) projections; we use Pop only and never pool the two, and
-the human shares are used exactly as released in those projections, with no
-further survey weighting.
+content had not been previewed. Model outputs and losses played no role, and
+excluded sources were not reconsidered afterwards. Every item of an admitted
+source is used, except three ESS items whose question text retains an
+unfilled template placeholder such as \texttt{\{do/did\}}. Three further
+sources (Jester, ISSP, MoralMachine) met the rule and were held in reserve:
+ISSP and Jester form the held-out set (Section~\ref{sec:pairs}), and
+MoralMachine was dropped because its option layout could not be parsed. The
+recorded terms of the pinned projections are CC~BY-NC-SA~4.0 for ESS,
+GlobalOpinionQA, and DICES and CC0~1.0 for NumberGame and ConspiracyCorr;
+these describe the projections we used, not every upstream asset. SimBench
+distinguishes population-level (Pop) from demographically grouped (Grouped)
+projections. We use only Pop, never pool the two, and use the human shares
+exactly as released, with no further survey weighting.
 
 \paragraph{Training-data overlap.}
 SocSci210 (revision \texttt{04848111}), Socrates' training data, was scanned
@@ -414,10 +815,10 @@ uniform question field.
 
 GlobalOpinionQA stores human shares as percentages. Rows whose total is within
 0.1\% of the nominal total (100 for percentages, 1 for probabilities; exact
-summation, with a $10^{-12}$ slack at the boundary) are divided by that total;
-the four GlobalOpinionQA rows that fail this check are excluded from every loss. Assigned coverage is 2,042 items in 1,684 clusters;
-the loss frame is the remaining 2,038 items in 1,680 clusters
-(Table~\ref{tab:frame}).
+summation, with a $10^{-12}$ slack at the boundary) are divided by that total.
+The four GlobalOpinionQA rows that fail this check are excluded from every
+loss: the assigned item set has 2,042 items in 1,684 clusters, and the loss
+frame is the remaining 2,038 items in 1,680 clusters (Table~\ref{tab:frame}).
 
 \begin{table}[t]
 \centering\small
@@ -469,17 +870,17 @@ result was inspected.}
 
 
 The displays below preserve every fixed word, punctuation mark, and line
-break; angle-bracketed text denotes the item-dependent group, question, option
-lines, and released keys. No human distribution, source name, or identifier is
-ever substituted. An empty group description becomes ``Population not
-otherwise specified.'' In these displays an ordinary line break is one literal
-newline and a line break with extra vertical space is two; no terminal newline
+break. Angle-bracketed text stands for the item-dependent group, question,
+option lines, and released keys; no human distribution, source name, or
+identifier is ever inserted. An empty group description becomes ``Population
+not otherwise specified.'' An ordinary line break in a display is one literal
+newline, and a line break with extra vertical space is two; no final newline
 is appended unless stated. Chat-template prompts serialize the system and user
 messages with the pair's pinned Instruct tokenizer and
-\texttt{add\_generation\_prompt=True}; the complete token vector is the fixed
-answer prefix.
+\texttt{add\_generation\_prompt=True}; the resulting token sequence is the
+fixed prefix after which the candidates are scored.
 
-\paragraph{Same-tensor contract (all five pairs).}
+\paragraph{Same-tensor scoring specification (all five pairs).}
 The system message is: ``Predict which answer is most likely for the described
 human group. Respond with exactly one answer ID, a tab, and its corresponding
 answer option. Do not explain your answer.'' The user message is:
@@ -494,14 +895,25 @@ Choose one answer. Copy exactly one listed ID and option.\\
 Answer:
 \end{quote}
 Candidate $k$ is exactly \texttt{\char32 ID$_k$<TAB>option$_k$} with canonical
-IDs \texttt{A}, \texttt{B}, \ldots, encoded without special tokens; prefix and candidate are tokenized separately and concatenated at the token-id level, so the first candidate token is the standalone encoding of ``\texttt{\char32 A}''. Its per-token log-probabilities are the full-vocabulary teacher-forced values
-aligned from the prefix-final position through the last candidate token; no
-end-of-sequence token or suffix is scored. The first-token readout uses the
-first term, the summed readout their sum, the length-normalized readout their
-mean; all apply the same temperature-1 float64 softmax over options.
+IDs \texttt{A}, \texttt{B}, \ldots, encoded without special tokens. Prefix and
+candidate are tokenized separately and concatenated at the token-id level, so
+the first candidate token is the standalone encoding of
+``\texttt{\char32 A}''. The candidate's per-token log-probabilities are the
+full-vocabulary teacher-forced values from the prefix-final position through
+the last candidate token; no end-of-sequence token or suffix is scored. The
+first-token readout uses the first term, the summed readout their sum, and
+the length-normalized readout their mean; all apply the same temperature-1
+float64 softmax over options.
 
 \paragraph{Numerics of the scoring pass.}
-The re-implementation loads bfloat16 weights with eager attention, disables TF32, enables PyTorch's deterministic algorithms, runs the prefix once with the key--value cache and then scores each candidate's continuation on its own against the cached prefix (batch size one, no padding), and takes the log-softmax in float32; the original panel used bfloat16 weights, eager attention, and deterministic algorithms. Appendix~\ref{app:compute} measures what changing the attention kernel, the cache, or the weight precision does to the same contract.
+The re-implementation loads bfloat16 weights with eager attention, disables
+TF32, and enables PyTorch's deterministic algorithms. It runs the prefix once
+with the key--value cache, then scores each candidate's continuation on its
+own against the cached prefix (batch size one, no padding), and takes the
+log-softmax in float32. The original panel used bfloat16 weights, eager
+attention, and deterministic algorithms. Appendix~\ref{app:compute} measures
+what changing the attention kernel, the cache, or the weight precision does to
+the same specification.
 
 \paragraph{Plain prefix (four Base--Instruct pairs).}
 The plain prefix is exactly the user-message text above. The system message
@@ -509,7 +921,7 @@ and all chat markup are omitted, and the shared Instruct tokenizer encodes the
 text with \texttt{add\_special\_tokens=False}, so no BOS, EOS, or generation
 marker is added. Candidate strings and their encoding are unchanged.
 
-\paragraph{Content-free premise for DC-PMI.}
+\paragraph{Content-free prompt (premise) for DC-PMI.}
 The premise uses the same chat template and system message; its user message
 is:
 \begin{quote}\small
@@ -645,8 +1057,8 @@ pairs use seed 7234422870595872746 and one shared draw ledger per pair, so that
 both checkpoints and all readouts are resampled together. The held-out DICES
 diagnostics use separate ledgers (seeds 2026090201401 and 2026090202401) over
 the 498 DICES clusters. ConspiracyCorr's nine clusters provide only coarse
-perturbation. Model points come from a single deterministic run; only the item
-composition varies across draws.
+perturbation. Point estimates come from a single deterministic run of each
+model; only the item composition varies across draws.
 
 \paragraph{Sampling noise of the human targets.}
 The human shares are treated as fixed targets. To measure what their sampling
@@ -665,8 +1077,8 @@ cell.
 \label{app:five-pair-tables}
 
 Table~\ref{tab:five-pair-absolute}, Figure~\ref{fig:five-pair-gap}, and
-Table~\ref{tab:winner-map} give the original panel's complete results (the
-authors' runs); Tables~\ref{tab:five-pair-gap-ranges} and
+Table~\ref{tab:winner-map} give the complete results of the original panel
+(first implementation); Tables~\ref{tab:five-pair-gap-ranges} and
 \ref{tab:five-pair-classification} add gaps and paired gap changes with
 intervals, Table~\ref{tab:loo-all-pairs} leave-one-source-out results,
 Table~\ref{tab:dc-pmi-five-pair} DC-PMI, Table~\ref{tab:plain-prompt-full}
@@ -702,9 +1114,9 @@ OLMo-2-7B & First token & $-.069$ [$-.091,-.049$] & $-.117$ [$-.130,-.104$] \\
  & Length normalized & $-.109$ [$-.125,-.093$] & $-.133$ [$-.143,-.123$] \\
 \bottomrule
 \end{tabular}
-\caption{Same-tensor gaps with 95\% cluster-bootstrap intervals. Negative values
-favor the tuned checkpoint. A pair ``flips'' when two readouts have intervals
-on opposite sides of zero.}
+\caption{Same-tensor gaps with 95\% cluster-bootstrap intervals (original
+panel). Negative values favor the tuned checkpoint. Two readouts name opposite
+winners when their intervals lie on opposite sides of zero.}
 \label{tab:five-pair-gap-ranges}
 \end{table*}
 
@@ -716,9 +1128,9 @@ on opposite sides of zero.}
 \toprule
 Pair & Wt. & Sum$-$first gap change [interval] & Len$-$sum gap change [interval] & Three-readout class \\
 \midrule
-Qwen-14B/Socrates & ES & $+.310$ [$+.291,+.327$] & $+.030$ [$+.018,+.042$] & Winner flips \\
- & PC & $+.273$ [$+.263,+.283$] & $-.008$ [$-.018,+.002$] & Winner flips \\
-Mistral-7B & ES & $+.035$ [$+.029,+.040$] & $-.101$ [$-.113,-.088$] & Winner flips \\
+Qwen-14B/Socrates & ES & $+.310$ [$+.291,+.327$] & $+.030$ [$+.018,+.042$] & Winner reverses \\
+ & PC & $+.273$ [$+.263,+.283$] & $-.008$ [$-.018,+.002$] & Winner reverses \\
+Mistral-7B & ES & $+.035$ [$+.029,+.040$] & $-.101$ [$-.113,-.088$] & Winner reverses \\
  & PC & $+.035$ [$+.029,+.040$] & $-.082$ [$-.090,-.074$] & Gap moves; same winner \\
 Qwen-7B & ES & $+.002$ [$-.021,+.026$] & $-.052$ [$-.069,-.034$] & Gap moves; same winner \\
  & PC & $+.009$ [$-.001,+.018$] & $-.025$ [$-.035,-.015$] & Gap moves; same winner \\
@@ -853,14 +1265,16 @@ within clusters before the source mean.}
 \label{tab:dices-mechanism}
 \end{table*}
 
-A target-blind cross-source reconstruction fits, by weighted least squares
-through the origin on the other four sources, the centered
-$\log(p_{\rm sum}/p_{\rm first})$ on centered later-token count, and applies
-the fitted slope to DICES. It predicts a TVD change of $-.1894$ where $+.3802$
-is observed, and its predicted summed distributions have TVD .7982 to the
-observed ones. This rejects a single-slope, source-invariant length
-explanation, not every length-related explanation; within DICES, option
-length, option identity, and termination position remain confounded.
+Could a simple length effect explain this? A target-blind cross-source
+reconstruction fits a single slope on the other four sources, by weighted
+least squares through the origin, relating the centered
+$\log(p_{\rm sum}/p_{\rm first})$ to the centered number of later tokens,
+and applies the fitted slope to DICES. It predicts a TVD change of $-.1894$
+where $+.3802$ is observed, and its predicted summed distributions have TVD
+.7982 to the observed ones. This rejects a single-slope, source-invariant
+length explanation, not every length-related explanation; within DICES,
+option length, option identity, and termination position remain
+confounded.
 
 The token-position pass retains every candidate-token term and reproduces all
 1,000 original first-token and summed distributions exactly. The mean centered
@@ -935,9 +1349,9 @@ loss.}
 Every requested vector is valid, saved but unparsable, or structurally
 unavailable. For a human distribution $\mathbf y_i$, a point mass on its least
 probable option attains the maximum TVD $M_i=1-\min_k y_{ik}$, the distribution
-itself attains zero, and their mixtures attain every value between; hence the
-loss of an unparsable output, allowed to be anything on the simplex, has sharp
-set $[0,M_i]$. If checkpoint $e$ has item-loss set
+itself attains zero, and their mixtures attain every value between. If an
+unparsable output could be any distribution on the simplex, its loss can
+therefore take any value in $[0,M_i]$, and this interval is sharp. If checkpoint $e$ has item-loss set
 $[\underline L_{ei},\overline L_{ei}]$, the item gap set is
 $[\underline L_{{\rm tuned},i}-\overline L_{{\rm parent},i},\;
 \overline L_{{\rm tuned},i}-\underline L_{{\rm parent},i}]$, and its weighted
@@ -945,7 +1359,7 @@ sum is sharp for that scope and weighting. A structurally unavailable
 prediction leaves any aggregate with positive weight on that item undefined.
 This is a reporting bound only.
 
-Why deletion can reverse the answer: consider two equally weighted binary items
+Why dropping invalid outputs can reverse the answer: consider two equally weighted binary items
 with point-mass targets. On the only item valid for both, Socrates has loss 0
 and the parent 0.2, so a complete-case analysis gives $\Delta=-0.2$. On the
 other item the parent has loss 0 and Socrates returns an invalid output whose
@@ -1213,166 +1627,289 @@ Table~\ref{tab:appendix-index} lists where each main-text claim can be checked; 
 \FloatBarrier
 
 Every table in this appendix comes from the re-implementation described in
-Appendix~\ref{app:compute} (bfloat16, eager attention, one rented A100), run
-after the original panel had been analyzed and with the frame, prompts, seeds,
-and pinned revisions fixed in advance, in four runs (Table~\ref{tab:timing}): the extended panel of 2026-09-07; a follow-up of 2026-09-09 that added no-space candidates for all pairs, the exact native readout, the remaining Socrates controls, seed replicates, SimBench's verbalized prompt for the extension Instruct checkpoints, the held-out extension pairs, and the SubPOP pair; and a second follow-up of 2026-09-10 that added the ID-only and text-only events for the extension pairs, four further option orders, FP32 reruns of two pairs, two further SubPOP formats, five verbalized answer formats, SimBench's released scorer, and a 32B pair; and a third follow-up of 2026-09-11 to 2026-09-13 on an H100 that added FP32 reruns of the remaining pairs, option-order seeds for the extension pairs, SimBench's scorer as released on three checkpoints, the gated tokenizers' boundary audit, two public harnesses on three pairs, unconditional PMI, the text-only event under the unchanged instruction, few-shot demonstrations on two pairs, and the joint-encoding ablation. The five original pairs were scored
-again by the re-implementation so that every comparison in these tables is
-internal to one implementation.
+Appendix~\ref{app:compute} (bfloat16, eager attention). It was run after the
+original panel had been analyzed, with the frame, prompts, seeds, and pinned
+revisions fixed in advance, in the following runs (Table~\ref{tab:timing}):
+\begin{itemize}[leftmargin=*,itemsep=0pt,topsep=2pt]
+\item \emph{Extended panel} (2026-09-07; one rented A100).
+\item \emph{First follow-up} (2026-09-09): no-space candidates for all pairs,
+the exact native readout, the remaining Socrates controls, seed replicates,
+SimBench's verbalized prompt for the extension Instruct checkpoints, the
+held-out extension pairs, and the SubPOP pair.
+\item \emph{Second follow-up} (2026-09-10): the ID-only and text-only strings
+for the extension pairs, four further option orders, FP32 reruns of two pairs,
+two further SubPOP formats, five verbalized answer formats, SimBench's released
+scorer, and a 32B pair.
+\item \emph{Third follow-up} (2026-09-11 to 2026-09-13, on an H100): FP32
+reruns of the remaining pairs, option-order seeds for the extension pairs,
+SimBench's scorer as released on three checkpoints, the gated tokenizers'
+boundary audit, two public harnesses on three pairs, unconditional PMI, the
+text-only string under the unchanged instruction, few-shot demonstrations on
+two pairs, and the joint-encoding ablation.
+\item \emph{Fourth follow-up} (2026-09-13, on an H100): the three scored
+strings in own serialization and with no-space candidates for all pairs.
+\end{itemize}
+The five original pairs were scored again by the re-implementation, so every
+comparison in these tables is internal to one implementation.
 
 \paragraph{Extended panel.}
-Figure~\ref{fig:fifteen-both} shows the fifteen pairs in own serialization and under the shared template with space-prefixed candidates. Table~\ref{tab:winner-map-15} gives the winner of every cell of all 15 pairs
+The extension pairs use each tuned checkpoint's tokenizer and chat template
+for both members, as in the original panel; the OSim-mid checkpoints ship
+Qwen3's tokenizer and chat template. OSim-mid \cite{zhou-etal-2026-odyssim} is
+a behavioral mid-training stage whose mixture includes Socrates' training
+data; the two released post-trained OSim checkpoints have no documented single
+parent and were not paired. The results are in the following tables and
+figure:
+\begin{itemize}[leftmargin=*,itemsep=0pt,topsep=2pt]
+\item Figure~\ref{fig:fifteen-both}: the 15 pairs in own serialization and
+under the shared template with space-prefixed candidates.
+\item Table~\ref{tab:winner-map-15}: the winner of every cell of all 15 pairs
 under the chat template with space-prefixed and no-space candidates, the
-plain prefix, own serialization, and SimBench's next-token readout,
-Table~\ref{tab:all-pairs-absolute} every all-source loss,
-Table~\ref{tab:flip-accounting} the decisive and marginal flips under each
-serialization and the leave-one-source-out leverage of every pair,
-Table~\ref{tab:threshold-sweep} the decisive counts of
-Table~\ref{tab:what-changes} at four thresholds,
-Table~\ref{tab:opinion-subset} the winner map restricted to the two opinion
-surveys, Table~\ref{tab:opinion-issp} the map on those two plus the
-held-out ISSP, Table~\ref{tab:opinion-frame-changes} the rows of
-Table~\ref{tab:what-changes} on that opinion frame,
-Table~\ref{tab:what-changes-decomp} the split of every changed cell into
-letter and tie changes with paired difference intervals,
-Table~\ref{tab:gated} the same rows restricted by coverage and by the
-uniform baseline, Table~\ref{tab:family-boot} their family-bootstrap
-intervals and an ordinal-loss row, Table~\ref{tab:own-absolute} the
-absolute losses under no-space candidates and in own serialization, Table~\ref{tab:gap-changes-15} the paired intervals of the
-change in gap between reductions for all 15 pairs, Table~\ref{tab:loo-socrates-reimpl} the leave-one-source-out gaps of
-the Socrates pair, Table~\ref{tab:w1-winner-map}
-the winners under an ordinal distance, Table~\ref{tab:native-serialization-all} each checkpoint in its
-own serialization with paired intervals (a Base parent under the plain
-prefix with space candidates; an instruction-tuned checkpoint under its chat
-template with no-space candidates; entropy matching there uses the same rule
-fitted on all items of the other sources), Table~\ref{tab:subpop} the SubPOP
-pair, Table~\ref{tab:rank-stability} the
-rank agreement of the 24 distinct checkpoint--template entries across
-readouts, and Table~\ref{tab:extension-revisions} the repositories and
-revisions. The extension pairs use each
-tuned checkpoint's tokenizer and chat template for both members, as in the
-original panel; the OSim-mid checkpoints ship Qwen3's tokenizer and chat
-template. Normalizing the summed score by the candidate's character count (lm-eval-harness's \texttt{acc\_norm} denominator; OLMES divides by characters as well) instead of its token count changes the length-normalized winner in 4, 3, and 3 of 30 units (own serialization, no-space, space candidates), none decisively (effect sizes in Appendix Table~\ref{tab:effect-sizes}); the few-shot table's byte-normalized column uses the earlier byte-count denominator.
-Table~\ref{tab:fullstring-coverage} gives the total probability of the
-complete candidate strings next to the first-token coverage, and
-Table~\ref{tab:distribution-instruction} the absolute losses of the five
-original pairs under the instruction that asks for a distribution. OSim-mid \cite{zhou-etal-2026-odyssim} is a behavioral
-mid-training stage whose mixture includes Socrates' training data; the two
-released post-trained OSim checkpoints have no documented single parent and
-were not paired.
+plain prefix, own serialization, and SimBench's next-token readout.
+\item Table~\ref{tab:all-pairs-absolute}: every all-source loss.
+\item Table~\ref{tab:flip-accounting}: the decisive and marginal flips under
+each serialization and the leave-one-source-out leverage of every pair.
+\item Table~\ref{tab:threshold-sweep}: the decisive counts of
+Table~\ref{tab:what-changes} at four thresholds.
+\item Tables~\ref{tab:opinion-subset}, \ref{tab:opinion-issp}, and
+\ref{tab:opinion-frame-changes}: the winner map on the two opinion surveys,
+the map on those two plus the held-out ISSP, and the rows of
+Table~\ref{tab:what-changes} on that opinion frame.
+\item Table~\ref{tab:what-changes-decomp}: every changed cell split into
+letter and tie changes, with paired difference intervals.
+\item Table~\ref{tab:gated}: the same rows restricted by coverage and by the
+uniform baseline; Table~\ref{tab:family-boot}: their family-bootstrap
+intervals and an ordinal-loss row.
+\item Table~\ref{tab:own-absolute}: the absolute losses under no-space
+candidates and in own serialization.
+\item Table~\ref{tab:gap-changes-15}: paired intervals for the change in gap
+between reductions, all 15 pairs.
+\item Table~\ref{tab:loo-socrates-reimpl}: the leave-one-source-out gaps of
+the Socrates pair.
+\item Table~\ref{tab:w1-winner-map}: the winners under an ordinal distance.
+\item Table~\ref{tab:native-serialization-all}: each checkpoint in its own
+serialization with paired intervals (a Base parent under the plain prefix with
+space candidates; an instruction-tuned checkpoint under its chat template with
+no-space candidates; entropy matching there uses the same rule fitted on all
+items of the other sources).
+\item Table~\ref{tab:subpop}: the SubPOP pair.
+\item Table~\ref{tab:rank-stability}: the rank agreement of the 24 distinct
+checkpoint--template entries across readouts.
+\item Table~\ref{tab:fullstring-coverage}: the total probability of the
+complete candidate strings, next to the first-token coverage.
+\item Table~\ref{tab:distribution-instruction}: the absolute losses of the
+five original pairs under the instruction that asks for a distribution.
+\item Table~\ref{tab:extension-revisions}: repositories and revisions.
+\end{itemize}
+Normalizing the summed score by the candidate's character count (the
+denominator of lm-eval-harness's \texttt{acc\_norm}; OLMES also divides by
+characters) instead of its token count changes the length-normalized winner in
+4, 3, and 3 of 30 units (own serialization, no-space candidates, space
+candidates), none decisively (effect sizes in Appendix
+Table~\ref{tab:effect-sizes}). The byte-normalized column of the few-shot table
+uses the earlier byte-count denominator.
 
 \paragraph{Generated answers.}
-Table~\ref{tab:generation} reports every generated-answer readout. The native
-Socrates protocol uses the system and user format of the Socrates model card
-(revision \texttt{6666d399}) with options numbered ``\texttt{1.\ option}'' and
-the instruction ``Only return an integer from 1 to $K$, nothing else'', 50
-samples at $T{=}.6$, top-$p{=}.9$; each sample is mapped to its option and the
-empirical frequencies form the prediction; two further seeds (offsets 1000
-and 2000) were run for the SFT pair. The exact native readout scores, under
-the same prompt, the complete answer ``$k$\texttt{<|im\_end|>}'' of every
-option in one teacher-forced pass and renormalizes; its captured mass is the
-sum of these probabilities (.9997 for the parent, .9999 for Socrates-SFT,
-.54 for Socrates-DPO), and its entropy-matched variant, modal accuracy, and
-Spearman correlation use 10,000 paired replicates
-(Table~\ref{tab:native-scalefree}). SimBench's next-token readout uses
-SimBench's own prompt and renormalizes the next-token probabilities of the
-bare option labels after ``\texttt{**Answer**: (}''. Sampled letters draws 32
-answers to the shared prompt at the same temperature and parses the answer ID.
-The verbalized readouts are the controlled and SimBench prompts of
-Appendix~\ref{app:prompts}, greedy, with the fixed parser.
+Table~\ref{tab:generation} reports every generated-answer readout:
+\begin{itemize}[leftmargin=*,itemsep=0pt,topsep=2pt]
+\item \emph{Native Socrates protocol}: the system and user format of the
+Socrates model card (revision \texttt{6666d399}), options numbered
+``\texttt{1.\ option}'', and the instruction ``Only return an integer from 1 to
+$K$, nothing else''; 50 samples at $T{=}.6$, top-$p{=}.9$. Each sample is
+mapped to its option, and the empirical frequencies form the prediction. Two
+further seeds (offsets 1000 and 2000) were run for the SFT pair.
+\item \emph{Exact native readout}: under the same prompt, one teacher-forced
+pass scores the complete answer ``$k$\texttt{<|im\_end|>}'' of every option,
+and the probabilities are renormalized. Its captured mass is the sum of these
+probabilities (.9997 for the parent, .9999 for Socrates-SFT, .54 for
+Socrates-DPO); its entropy-matched variant, modal accuracy, and Spearman
+correlation use 10,000 paired replicates (Table~\ref{tab:native-scalefree}).
+\item \emph{SimBench's next-token readout}: SimBench's own prompt; the
+next-token probabilities of the bare option labels after
+``\texttt{**Answer**: (}'' are renormalized.
+\item \emph{Sampled letters}: 32 answers to the shared prompt at the same
+temperature, parsing the answer ID.
+\item \emph{Verbalized}: the controlled and SimBench prompts of
+Appendix~\ref{app:prompts}, greedy decoding, and the fixed parser.
+\end{itemize}
 Table~\ref{tab:simbench-protocol} compares each parent under the next-token
-readout with its tuned checkpoint under the verbalized readout, SimBench's
-protocol for base and instruction-tuned models respectively. Table~\ref{tab:native-scalefree} gives modal accuracy, within-item Spearman correlation, and prediction entropy for the generated-answer readouts of the Qwen-14B pair, and Table~\ref{tab:protocol-audit} audits the Base--Instruct comparison under SimBench's next-token readout and under its per-class protocol with coverage, entropy, an entropy-matched temperature, modal accuracy, and Spearman correlation, all computed from the stored per-item predictions.
+readout with its tuned checkpoint under the verbalized readout, which is
+SimBench's protocol for base and instruction-tuned models, respectively.
+Table~\ref{tab:native-scalefree} gives modal accuracy, within-item Spearman
+correlation, and prediction entropy for the generated-answer readouts of the
+Qwen-14B pair. Table~\ref{tab:protocol-audit} audits the Base--Instruct
+comparison under SimBench's next-token readout and under its per-class
+protocol, with coverage, entropy, an entropy-matched temperature, modal
+accuracy, and Spearman correlation, all computed from the stored per-item
+predictions.
 
 \paragraph{Controls.}
 Table~\ref{tab:controls-map} gives the winner under every control (the
 permuted-order, no-system-message, and BOS controls of the Socrates-SFT pair
-come from the follow-up run),
-Tables~\ref{tab:controls-gaps-es} and \ref{tab:controls-gaps-pc} the gaps
-with intervals, and Table~\ref{tab:coverage} the coverage of every checkpoint
-under the chat template, the no-space candidates, the plain prefix, and
-SimBench's next-token readout. The
-instruction variants replace the system message: the persona framing uses
-SimBench's ``You are a group of individuals with these shared
+come from the follow-up run), Tables~\ref{tab:controls-gaps-es} and
+\ref{tab:controls-gaps-pc} the gaps with intervals, and
+Table~\ref{tab:coverage} the coverage of every checkpoint under the chat
+template, the no-space candidates, the plain prefix, and SimBench's next-token
+readout. The instruction variants replace the system message: the persona
+framing uses SimBench's ``You are a group of individuals with these shared
 characteristics:'' prefix; the distribution instruction asks the model to
 ``choose each answer in proportion to how often the group would choose it'';
-the two paraphrases reword the request for the most likely answer (exact
+and the two paraphrases reword the request for the most likely answer (exact
 strings in Appendix~\ref{app:prompts}). ID-only candidates are the strings
-``\texttt{\char32 A}'', ``\texttt{\char32 B}'', \ldots; text-only candidates are the option texts with a leading space; integer-ID candidates carry no leading space (with it, every candidate shares its first token). The option-retaining DC-PMI premise
-keeps the ``Answer options in published order'' block and drops only the group
-and question.
+``\texttt{\char32 A}'', ``\texttt{\char32 B}'', \ldots; text-only candidates
+are the option texts with a leading space. Integer-ID candidates carry no
+leading space, because with it every candidate would share its first token.
+The option-retaining DC-PMI premise keeps the ``Answer options in published
+order'' block and drops only the group and question.
 
 \paragraph{Held-out sources, sharpness, and token positions.}
-Table~\ref{tab:heldout} reports ISSP and Jester for all 15 pairs; Tables~\ref{tab:entropy-matched}, \ref{tab:entropy-matched-map}, and
-\ref{tab:scale-free} the entropy-matched and scale-free comparisons (the map
-also covers the plain prefix);
-Table~\ref{tab:positions-all} the cumulative token-position decomposition of
-every original pair and source. For the entropy-matched variant, for each
-checkpoint, readout, and held-out source the softmax temperature is chosen on
-the other four sources so that the mean normalized entropy of the predictions
-equals that of the human distributions there, and applied unchanged to the
-held-out source; Table~\ref{tab:tvd-opt-map} repeats the winner map with the
-temperature chosen instead to minimize the mean TVD on the other four sources
-(61 grid values between $10^{-1.5}$ and $10^{1.5}$). Under that criterion Base
-wins three Base--Instruct cells by at most .004 TVD, 35 of 90 cells differ in
-symbol from the entropy-matched map, and every flip between two readouts is
-marginal. Replacing TVD by the Brier score (squared error summed over
-options) changes 28 of the 210 winner symbols of the seven likelihood
-readouts under the chat template and the plain prefix, 7 to the opposite
-letter; the log score, undefined for zero probabilities and clipped at
-$10^{-6}$, changes 58.
+Table~\ref{tab:heldout} reports ISSP and Jester for all 15 pairs;
+Tables~\ref{tab:entropy-matched}, \ref{tab:entropy-matched-map}, and
+\ref{tab:scale-free} give the entropy-matched and scale-free comparisons (the
+map also covers the plain prefix); and Table~\ref{tab:positions-all} gives the
+cumulative token-position decomposition of every original pair and source. For
+the entropy-matched variant, the softmax temperature for each checkpoint,
+readout, and held-out source is chosen on the other four sources so that the
+mean normalized entropy of the predictions equals that of the human
+distributions there; it is then applied unchanged to the held-out source.
+Table~\ref{tab:tvd-opt-map} repeats the winner map with the temperature chosen
+instead to minimize the mean TVD on the other four sources (61 grid values
+between $10^{-1.5}$ and $10^{1.5}$). Under that criterion Base wins three
+Base--Instruct cells by at most .004 TVD, 35 of 90 cells differ in symbol from
+the entropy-matched map, and every flip between two readouts is marginal.
+Replacing TVD by the Brier score (squared error summed over options) changes 28
+of the 210 winner symbols of the seven likelihood readouts under the chat
+template and the plain prefix, 7 of them to the opposite letter; the log
+score, undefined for zero probabilities and clipped at $10^{-6}$, changes 58.
 
-\paragraph{Scored event on all pairs.}
-Table~\ref{tab:events-15} gives the ID-only and text-only events for all 15
+\paragraph{Scored strings on all pairs.}
+Table~\ref{tab:events-15} reports the ID-only and text-only strings for all 15
 pairs (the five original pairs from the extended-panel run, the extension
-pairs from the second follow-up run). Both events keep the space-prefixed
+pairs from the second follow-up run). Both strings keep the space-prefixed
 candidates of the shared template, so under the chat template the ID-only
-event has near-zero coverage for most checkpoints (Section~\ref{sec:coverage});
-its three reductions coincide because the candidate is one token. Table~\ref{tab:events-same-instruction} adds the text-only event under the unchanged ID+option instruction (third follow-up run): against the ID+option event it changes 24 of 30 units (12 decisively), the matching-instruction event 26 (12), and the two text-only events differ from each other in 10 (3 decisively), so the count measures the event, not the instruction; under the unchanged instruction Qwen3-8B-Instruct has no coverage on the option text. Table~\ref{tab:dc-pmi-uncond} adds unconditional PMI, which changes 14 units against the summed readout (5 decisively) and differs from DC-PMI in 13 (1 decisively).
+string has near-zero coverage for most checkpoints (Section~\ref{sec:coverage});
+its three reductions coincide because the candidate is one token.
+Table~\ref{tab:events-same-instruction} adds the text-only string under the
+unchanged ID+option instruction (third follow-up run). Against the ID+option
+string, it changes 24 of 30 units (12 decisively) and the
+matching-instruction string 26 (12), while the two text-only strings differ
+from each other in 10 (3 decisively); the count thus measures the string, not
+the instruction. Under the unchanged instruction, Qwen3-8B-Instruct has no
+coverage on the option text. Table~\ref{tab:dc-pmi-uncond} adds unconditional
+PMI, which changes 14 units against the summed readout (5 decisively) and
+differs from DC-PMI in 13 (1 decisively).
 
 \paragraph{Option order.}
-Table~\ref{tab:order-marginal} averages, for all 15 pairs (the extension pairs' orders from the third follow-up run), each item's loss over five seeded random permutations of its options before the paired bootstrap (the
+Table~\ref{tab:order-marginal} averages, for all 15 pairs (the extension
+pairs' orders from the third follow-up run), each item's loss over five seeded
+random permutations of its options before the paired bootstrap; the
 permutation depends on the seed and the item id and is the same for both
-checkpoints). Because many SimBench options are ordinal scales, a permuted
+checkpoints. Because many SimBench options are ordinal scales, a permuted
 order changes the item as well as the position of the answer, so the column
-is an average over orders rather than a de-biased estimate of the published-order gap. Against the published order the order-averaged gaps change 15 of 30 units, one decisively (Table~\ref{tab:what-changes}).
+is an average over orders rather than a de-biased estimate of the
+published-order gap. Against the published order, the order-averaged gaps
+change 15 of 30 units, one decisively (Table~\ref{tab:what-changes-full}).
 
 \paragraph{Arithmetic path.}
-Table~\ref{tab:fp32} reruns the two pairs with near-threshold flips under
-FP32 weights on the full frame under the chat template, no-space candidates,
-the plain prefix, and own serialization. Mistral-7B's 24 gaps move by at
-most .002 and no symbol changes; Qwen2.5-7B's move by up to .135 (plain
-prefix, length-normalized, \PC{}) and six symbols change, with per-item
-vectors that differ between the two paths by a mean TVD of .06 to .24
-against .003 to .012 for Mistral-7B. The bfloat16 panel is retained as the path practitioners run; Qwen2.5-7B's cells are read with this floor in mind. Table~\ref{tab:fp32-all} extends the FP32 rerun to all 15 pairs and SubPOP (third follow-up run, on an H100 against the A100 panel): 13 of the 16 move by at most .005, Qwen3-8B/OSim by .013, and Qwen2.5-7B by .135; 9 of 282 winner symbols change and one cell decisively (Qwen2.5-7B, plain prefix, length-normalized, \PC{}). A bfloat16 rerun of the shared chat prompt on the H100 (the unconditional-PMI pass) moves its 90 gaps by at most .006 and changes no symbol, so the floor is a precision effect rather than a hardware one. Without that pair the ``any of the three'' row of Table~\ref{tab:what-changes} reads 12/3, 12/7, and 14/3 of 28 units (changed/decisive; own serialization, no-space candidates, space-prefixed candidates) against 13/4, 14/7, and 14/3 of 30 with it.
+Table~\ref{tab:fp32} reruns the two pairs with near-threshold flips under FP32
+weights on the full frame, under the chat template, no-space candidates, the
+plain prefix, and own serialization. Mistral-7B's 24 gaps move by at most .002
+and no symbol changes. Qwen2.5-7B's gaps move by up to .135 (plain prefix,
+length-normalized, \PC{}) and six symbols change; its per-item vectors differ
+between the two paths by a mean TVD of .06 to .24, against .003 to .012 for
+Mistral-7B. The bfloat16 panel is retained because it is the path
+practitioners run, and Qwen2.5-7B's cells are read with this numerical floor
+in mind. Table~\ref{tab:fp32-all} extends the FP32 rerun to all 15 pairs and
+SubPOP (third follow-up run, on an H100 against the A100 panel): 13 of the 16
+move by at most .005, Qwen3-8B/OSim by .013, and Qwen2.5-7B by .135; 9 of 282
+winner symbols change, one cell decisively (Qwen2.5-7B, plain prefix,
+length-normalized, \PC{}). A bfloat16 rerun of the shared chat prompt on the
+H100 (the unconditional-PMI pass) moves its 90 gaps by at most .006 and
+changes no symbol, so the floor is a precision effect rather than a hardware
+one. Without Qwen2.5-7B, the ``any of the three'' row of
+Table~\ref{tab:what-changes} reads 12/3, 12/7, and 14/3 of 28 units
+(changed/decisive; own serialization, no-space candidates, space-prefixed
+candidates), against 13/4, 14/7, and 14/3 of 30 with it.
 
 \paragraph{Verbalized answer formats.}
-Table~\ref{tab:verbalized-variants} runs, for nine of the ten instruction-tuned
-checkpoints with both verbalized baselines (Socrates-SFT writes an integer under every variant), four minimal edits of the
-controlled prompt and a proportion version of SimBench's prompt; the exact
-strings are in the released configuration and every run stores its rendered
-prompt. Under the strict parser of the requested format, a completion that
-answers in another format (answer IDs as keys when option texts were
-requested; bare integers when percentages were requested) is invalid, so
-the valid rates are part of the result.
+Table~\ref{tab:verbalized-variants} runs four minimal edits of the controlled
+prompt and a proportion version of SimBench's prompt for nine of the ten
+instruction-tuned checkpoints with both verbalized baselines (Socrates-SFT
+writes an integer under every variant). The exact strings are in the released
+configuration, and every run stores its rendered prompt. Under the strict
+parser of the requested format, a completion that answers in another format
+(answer IDs as keys when option texts were requested; bare integers when
+percentages were requested) is invalid, so the valid rates are part of the
+result.
 
 \paragraph{SimBench's released scorer.}
-The released scorer (\texttt{pitehu/SimBench\_release}, commit
-\texttt{ec384dce}) was run on Qwen2.5-14B-Instruct for the five sources in
-its own environment, with its prompt construction and parser unchanged and
-two overrides required by the audit's conditions (bfloat16 weights instead
-of 8-bit quantization; greedy decoding instead of sampling at
-$T{=}10^{-4}$). Its prompts match ours character for character on all 4,076
-prompt pairs. For chat models its token-probability path applies the chat
-template without the assistant generation prompt, so the label probabilities
-are read at the end of the user turn; run that way its per-item vectors
-differ from ours by a mean TVD of .83 (median .95), its mean TVD to the
-human distributions is .70 against .45, and its SimBench score for the
-checkpoint is $-94.0$ against $-36.8$ ($-44.6$ against $+72.9$ on DICES).
-Its verbalized path failed under greedy decoding because its retry loop
-resamples the same completion; the run was not repeated with sampling. The next-token rows of this paper therefore use the generation prompt and are not comparable with scores produced by the released code. The benchmark's reported protocol scores base models by the token-probability path without a chat template, which is unaffected, and chat models by verbalized vectors, so published scores are affected only where a chat model was scored by token probabilities. Run as released (8-bit weights, sampling at $T{=}10^{-4}$ with its retry loop, its own environment; third follow-up run) on Qwen2.5-14B-Instruct, Llama-3.1-8B-Instruct, and Qwen2.5-7B-Instruct (Table~\ref{tab:released-scorer}), the token-probability path without the header differs from ours by a median TVD of .94, .67, and .49 per item and moves the SimBench score by $-54$, $-76$, and $+24$ points; with the header the two agree to a median TVD of at most .10. The verbalized path agrees where it completes (median TVD 0 to .15); the release's retry loop failed on two of the six verbalized runs (626 and 811 of 2,038 items parsed).
+We first ran the released scorer (\texttt{pitehu/SimBench\_release}, commit
+\texttt{ec384dce}) on Qwen2.5-14B-Instruct for the five sources in its own
+environment, with its prompt construction and parser unchanged and two
+overrides required by the audit's conditions (bfloat16 weights instead of
+8-bit quantization; greedy decoding instead of sampling at $T{=}10^{-4}$). Its
+prompts match ours character for character on all 4,076 prompt pairs. For
+chat models, however, its token-probability path applies the chat template
+without the assistant generation prompt, so the label probabilities are read
+at the end of the user turn. Run that way, its per-item vectors differ from
+ours by a mean TVD of .83 (median .95), its mean TVD to the human
+distributions is .70 against .45, and its SimBench score for the checkpoint is
+$-94.0$ against $-36.8$ ($-44.6$ against $+72.9$ on DICES). Its verbalized
+path failed under greedy decoding because its retry loop resamples the same
+completion; the run was not repeated with sampling. The next-token rows of
+this paper therefore use the generation prompt and are not comparable with
+scores produced by the released code. The benchmark's reported protocol
+scores base models by the token-probability path without a chat template,
+which is unaffected, and chat models by verbalized vectors, so published scores
+are affected only where a chat model was scored by token probabilities.
 
-\paragraph{Public harnesses, joint encoding, and demonstrations.}
-Table~\ref{tab:harness} scores three pairs through lm-evaluation-harness and OLMES, unmodified, with the paper's prompt as a custom multiple-choice task (third follow-up run; commits and task files in the software archive). With a chat template the lm-eval default at commit \texttt{ad8737ae} (its chat-template branch suppresses the target delimiter) puts no space before the choice and OLMES one; both encode prefix and choice jointly and move the template's trailing newline onto the continuation, so the newline is scored first and the label second (for the OLMo-2 tokenizer the joint encoding fuses the newline into the preceding token, so the label is scored first and the newline is absent from the prefix the model is conditioned on; Appendix Table~\ref{tab:joint-example}). At the label position the harnesses reproduce the coverage of the corresponding condition of Appendix Table~\ref{tab:coverage}, and lm-eval's no-space choice after Mistral's \texttt{[/INST]} is a marker-free token that the Instruct checkpoint never produces (coverage 0). Their native summed gaps agree with ours in sign in 11 of 12 cells (Mistral-7B under \PC{}: interval across zero against a $-.016$ Instruct win). Table~\ref{tab:joint-tokenization} applies lm-eval's joint rule to all 15 pairs inside our scorer: it changes 4 of 30 units under the summed or length-normalized readout, none decisively, and makes the first-token readout uniform for the nine pairs whose template ends in a newline. Table~\ref{tab:fewshot} adds one and five in-context demonstrations of the answer format to two pairs under a rule fixed before the run (the first five distinct-cluster ISSP items of the held-out frame, answered with their human modes; chat runs with space and no-space candidates because Llama-3.2's template trims the demonstrated answer's leading space): coverage rises to .69 to 1.00 for both checkpoints in five of six pair--serialization conditions, the gaps move by up to .33 TVD in the format-consistent cells and .39 in the Llama chat/space cells (five demonstrations, \ES{}; .28 and .31 with one), whose coverage stays at zero, and the winner changes under some readout in 3 or 4 of the 4 pair--weighting units under the chat template and 1 or 2 under the plain prefix, mostly the length-normalized readouts for Qwen2.5-7B and the first-token and summed readouts for Llama-3.2-3B; a same-day zero-shot rerun of the Llama pair reproduces its stored zero-shot gaps to .002.
+We then ran the scorer exactly as released (8-bit weights, sampling at
+$T{=}10^{-4}$ with its retry loop, its own environment; third follow-up run) on
+Qwen2.5-14B-Instruct, Llama-3.1-8B-Instruct, and Qwen2.5-7B-Instruct
+(Table~\ref{tab:released-scorer}). The token-probability path without the
+header differs from ours by a median TVD of .94, .67, and .49 per item and
+moves the SimBench score by $-54$, $-76$, and $+24$ points; with the header,
+the two agree to a median TVD of at most .10. The verbalized path agrees where
+it completes (median TVD 0 to .15); the release's retry loop failed on two of
+the six verbalized runs (626 and 811 of 2,038 items parsed).
+
+\paragraph{Public harnesses and joint encoding.}
+Table~\ref{tab:harness} scores three pairs through lm-evaluation-harness and
+OLMES, unmodified, with the paper's prompt as a custom multiple-choice task
+(third follow-up run; commits and task files in the software archive). With a
+chat template, the lm-eval default at commit \texttt{ad8737ae} (whose
+chat-template branch suppresses the target delimiter) puts no space before
+the choice, and OLMES puts one. Both encode prefix and choice jointly and move
+the template's trailing newline onto the continuation, so the newline is
+scored first and the label second. (For the OLMo-2 tokenizer, the joint
+encoding fuses the newline into the preceding token, so the label is scored
+first and the newline is absent from the prefix the model is conditioned on;
+Appendix Table~\ref{tab:joint-example}.) At the label position, the harnesses
+reproduce the coverage of the corresponding condition of Appendix
+Table~\ref{tab:coverage}; lm-eval's no-space choice after Mistral's
+\texttt{[/INST]} is a marker-free token that the Instruct checkpoint never
+produces (coverage 0). Their native summed gaps agree with ours in sign in 11
+of 12 cells (the exception is Mistral-7B under \PC{}: an interval across zero
+against our $-.016$ Instruct win). Table~\ref{tab:joint-tokenization} applies
+lm-eval's joint rule to all 15 pairs inside our scorer: it changes 4 of 30
+units under the summed or length-normalized readout, none decisively, and makes
+the first-token readout uniform for the nine pairs whose newline is scored
+first.
+
+\paragraph{In-context demonstrations.}
+Table~\ref{tab:fewshot} adds one and five in-context demonstrations of the
+answer format to two pairs under a rule fixed before the run: the first five
+distinct-cluster ISSP items of the held-out frame, answered with their human
+modes. Chat runs use both space and no-space candidates, because Llama-3.2's
+template trims the demonstrated answer's leading space. Coverage rises to .69
+to 1.00 for both checkpoints in five of six pair--serialization conditions.
+The gaps move by up to .33 TVD in the format-consistent cells and .39 in the
+Llama chat/space cells, whose coverage stays at zero (five demonstrations,
+\ES{}; .28 and .31 with one). The winner changes under some readout in 3 or 4
+of the 4 pair--weighting units under the chat template and in 1 or 2 under the
+plain prefix, mostly under the length-normalized readouts for Qwen2.5-7B and
+the first-token and summed readouts for Llama-3.2-3B. A same-day zero-shot
+rerun of the Llama pair reproduces its stored zero-shot gaps to .002.
 
 \paragraph{A larger pair.}
 Table~\ref{tab:qwen32b} reports Qwen2.5-32B Base and Instruct under the
@@ -1407,7 +1944,40 @@ Batched scoring was retained for every run of the original panel (the re-impleme
 \FloatBarrier
 
 \paragraph{Loss, multiplicity, respondent floor, and power.}
-Four checks of the counting criterion of Table~\ref{tab:what-changes}, all computed from the released item-level distributions after the counts of Table~\ref{tab:what-changes} were fixed. Table~\ref{tab:proper-scores} recomputes the table under the Brier and log scores, which are proper against the human distribution, with the decisive floor rescaled by the uniform predictor's loss under each score; its TVD columns reproduce Table~\ref{tab:what-changes}. Table~\ref{tab:bh} applies a Benjamini--Hochberg correction within each row's family of gap tests before the units are recounted. Table~\ref{tab:respondent-floor} restricts the frame to items with at least 30 or 100 released respondents, dropping NumberGame and then DICES as well. Table~\ref{tab:power} simulates the criterion's operating characteristics: with true gaps of $\pm g$ under two readouts and the joint sampling error of the shared cluster-bootstrap draws, the decisive criterion has no false positives, fires for $g=.05$ in 11\% of resampled frames and for $g=.07$ in 98\%, while the interval-only criterion fires for $g=.03$ in 91\%; the decisive counts are therefore counts of reversals whose true size is about .06 TVD or more. Table~\ref{tab:log-floor} varies the log score's probability floor: the loss rows of Table~\ref{tab:what-changes} count opposite letters in 13, 12, and 9 units at the $10^{-6}$ floor, 8, 7, and 5 at $10^{-2}$, and 1, 4, and 1 with Laplace smoothing of .05, so the row measures the floor as much as the loss; Table~\ref{tab:what-changes} therefore reports the loss rows with the rescaled floors of Table~\ref{tab:proper-scores}. Table~\ref{tab:pair-family-counts} recounts the headline rows per pair and per family and adds a second outcome, opposite letters with a paired difference of at least .05. Table~\ref{tab:mixed-model} fits linear mixed models with family and pair random intercepts: every manipulation's mean shift is small next to the residual spread, which is why winner counts rather than main effects summarize the panel.
+The following checks of the counting criterion of Table~\ref{tab:what-changes}
+were all computed from the released item-level distributions after the counts
+of Table~\ref{tab:what-changes} were fixed:
+\begin{itemize}[leftmargin=*,itemsep=0pt,topsep=2pt]
+\item Table~\ref{tab:proper-scores} recomputes the table under the Brier and
+log scores, which are proper against the human distribution, with the
+decisive threshold rescaled by the uniform predictor's loss under each score;
+its TVD columns reproduce Table~\ref{tab:what-changes}.
+\item Table~\ref{tab:bh} applies a Benjamini--Hochberg correction within each
+row's family of gap tests before the units are recounted.
+\item Table~\ref{tab:respondent-floor} restricts the frame to items with at
+least 30 or 100 released respondents, dropping NumberGame and then DICES as
+well.
+\item Table~\ref{tab:power} simulates the criterion's operating
+characteristics. With true gaps of $\pm g$ under two readouts and the joint
+sampling error of the shared cluster-bootstrap draws, the decisive criterion
+has no false positives and fires for $g=.05$ in 11\% of resampled frames and
+for $g=.07$ in 98\%, while the interval-only criterion fires for $g=.03$ in
+91\%. The decisive counts are therefore counts of reversals whose true size is
+about .06 TVD or more.
+\item Table~\ref{tab:log-floor} varies the log score's probability floor. The
+loss rows of Table~\ref{tab:what-changes} count opposite letters in 13, 12,
+and 9 units at the $10^{-6}$ floor, 8, 7, and 5 at $10^{-2}$, and 1, 4, and 1
+with Laplace smoothing of .05, so the row measures the floor as much as the
+loss; Table~\ref{tab:what-changes} therefore reports the loss rows with the
+rescaled thresholds of Table~\ref{tab:proper-scores}.
+\item Table~\ref{tab:pair-family-counts} recounts the headline rows per pair
+and per family and adds a second outcome, the flip: opposite letters with a
+paired difference of at least .05.
+\item Table~\ref{tab:mixed-model} fits linear mixed models with family and pair
+random intercepts. Every manipulation's mean shift is small next to the
+residual spread, which is why winner counts rather than main effects summarize
+the panel.
+\end{itemize}
 
 \input{tables/proper_score_table.tex}
 \input{tables/bh_table.tex}
@@ -1421,7 +1991,31 @@ Four checks of the counting criterion of Table~\ref{tab:what-changes}, all compu
 \FloatBarrier
 
 \paragraph{Effect sizes, character normalization, and the tokenization boundary.}
-Table~\ref{tab:effect-sizes} reports each manipulation of Table~\ref{tab:what-changes} as a paired difference of gaps in TVD units, with item-level and family-level intervals and the spread of the effect across pairs, together with a balanced sum-of-squares partition of the 270 same-tensor gaps; the manipulations act mainly through pair-specific responses (pair-by-readout interaction 21\% of the variance against a readout main effect of 2.5\%). Table~\ref{tab:own-decomp} decomposes the own-serialization gap of the eleven pairs with a base-model parent into the shared no-space gap and the parent's serialization component. The character-normalized reduction of Table~\ref{tab:what-changes} divides the summed log-probability by the code-point count of the candidate without its leading space, the denominator of lm-eval-harness's \texttt{acc\_norm} (the delimiter-free choice), recomputed from the stored per-token log-probabilities of the re-implementation runs. Table~\ref{tab:tokenization-boundary} audits the tokenization boundary of the contract for all sixteen tokenizers (the four gated ones in the third follow-up run); only Mistral-Instruct's no-space candidates differ, which is why that pair's no-space cells coincide with its space cells. Table~\ref{tab:opinion-events} recomputes the rows of Table~\ref{tab:what-changes}, including the event rows, on the two opinion sources of the main frame (ESS and GlobalOpinionQA) with their own bootstrap draws.
+\begin{itemize}[leftmargin=*,itemsep=0pt,topsep=2pt]
+\item Table~\ref{tab:effect-sizes} reports each manipulation of
+Table~\ref{tab:what-changes} as a paired difference of gaps in TVD units, with
+item-level and family-level intervals and the spread of the effect across
+pairs, together with a balanced sum-of-squares partition of the 270
+same-tensor gaps. The manipulations act mainly through pair-specific responses
+(the pair-by-readout interaction explains 21\% of the variance, the readout
+main effect 2.5\%).
+\item Table~\ref{tab:own-decomp} decomposes the own-serialization gap of the
+eleven pairs with a base-model parent into the shared no-space gap and the
+parent's serialization component.
+\item The character-normalized reduction of Table~\ref{tab:what-changes}
+divides the summed log-probability by the code-point count of the candidate
+without its leading space, the denominator of lm-eval-harness's
+\texttt{acc\_norm} (the delimiter-free choice); it is recomputed from the
+stored per-token log-probabilities of the re-implementation runs.
+\item Table~\ref{tab:tokenization-boundary} audits the tokenization boundary of
+the specification for all sixteen tokenizers (the four gated ones in the third
+follow-up run). Only Mistral-Instruct's no-space candidates differ, which is
+why that pair's no-space cells coincide with its space cells.
+\item Table~\ref{tab:opinion-events} recomputes the rows of
+Table~\ref{tab:what-changes}, including the string rows, on the two opinion
+sources of the main frame (ESS and GlobalOpinionQA) with their own bootstrap
+draws.
+\end{itemize}
 
 \input{tables/effect_sizes_table.tex}
 \input{tables/own_decomp_table.tex}
@@ -1449,7 +2043,52 @@ Table~\ref{tab:effect-sizes} reports each manipulation of Table~\ref{tab:what-ch
 \input{tables/joint_example_table.tex}
 \paragraph{Harness patch.}
 \label{app:harness-patch}
-The released patch against lm-evaluation-harness commit \texttt{ad8737ae} (120 added lines in four files) adds four opt-ins and one check. The check runs in every mode: after the joint encoding of prefix and prefix+candidate, the encoded prefix must be a prefix of the joint encoding, and requests for which it is not are counted in \texttt{lm.boundary\_stats} (the OLMo-2 case). \texttt{keep\_trailing\_whitespace} (a model argument; the attribute lives on the template class, but only the Hugging Face backend accepts the keyword) leaves the prefix's trailing whitespace in place, takes the continuation as the ids beyond the encoded prefix when the check passes, and otherwise encodes the candidate on its own, so that the model is always conditioned on the prefix it was given. \texttt{move\_only\_trailing\_spaces} is the targeted variant: the default rule keeps moving trailing spaces, the case it was written for, but leaves newlines and tabs in the prefix, so a chat template that ends in a newline is scored from the label while a prefix such as ``\texttt{Answer:\char32}'' is encoded as before; on the probe task it gives the same encodings and results as keeping all whitespace. \texttt{token\_logprobs\_path} (implemented for the Hugging Face backend) writes one JSON line per scored request with the continuation's token ids, the per-token log-probabilities, and the number of moved whitespace characters, skipping rolling perplexity requests; the first-token readout and the coverage at the label position (the mass on the distinct first candidate tokens of a document's choices) follow from it without a second pass. A tokenizer-only check with the pinned OLMo-2-7B-Instruct tokenizer reproduces the boundary mismatch in the default mode (the joint encoding fuses the template's newline into the preceding token, and the continuation starts at the label with the newline absent from the prefix ids) and its absence with the option on, and a synthetic mid-word boundary exercises the separate-encoding fallback; whether to make \texttt{move\_only\_trailing\_spaces} the default is left to the maintainers. \texttt{chat\_target\_delimiter} (a task option) sets the delimiter placed before each choice when a chat template is applied, which the harness otherwise sets to the empty string unless a generation prefix without trailing whitespace is given; a mixed model list needs one task variant per tokenizer convention. On a three-item probe task with Qwen2.5-0.5B-Instruct on CPU, the patched harness with the options off reproduces the unpatched results, per-request log-likelihoods, and encodings exactly; with \texttt{keep\_trailing\_whitespace} on, the newline (id 198) stays in the prefix and the label is the first scored token, and the per-token file gives a coverage of .86 to .93 at the label position, where the unpatched rule scores the newline first for every choice; requests served from the harness's response cache are not written to the file. The stock multiple-choice tasks have not been run through the patch.
+The released patch against lm-evaluation-harness commit \texttt{ad8737ae}
+(120 added lines in four files) adds one check and four opt-in options:
+\begin{itemize}[leftmargin=*,itemsep=0pt,topsep=2pt]
+\item \emph{Boundary check} (always on): after the joint encoding of prefix and
+prefix+candidate, the encoded prefix must be a prefix of the joint encoding;
+requests for which it is not are counted in \texttt{lm.boundary\_stats} (the
+OLMo-2 case).
+\item \texttt{keep\_trailing\_whitespace} (a model argument; the attribute
+lives on the template class, but only the Hugging Face backend accepts the
+keyword) leaves the prefix's trailing whitespace in place. It takes the
+continuation as the ids beyond the encoded prefix when the check passes and
+otherwise encodes the candidate on its own, so the model is always conditioned
+on the prefix it was given.
+\item \texttt{move\_only\_trailing\_spaces} is the targeted variant: the default
+rule keeps moving trailing spaces, the case it was written for, but leaves
+newlines and tabs in the prefix. A chat template that ends in a newline is then
+scored from the label, while a prefix such as ``\texttt{Answer:\char32}'' is
+encoded as before. On the probe task, it gives the same encodings and results
+as keeping all whitespace.
+\item \texttt{token\_logprobs\_path} (implemented for the Hugging Face backend)
+writes one JSON line per scored request with the continuation's token ids,
+the per-token log-probabilities, and the number of moved whitespace
+characters, skipping rolling perplexity requests. The first-token readout and
+the coverage at the label position (the mass on the distinct first candidate
+tokens of a document's choices) follow from it without a second pass.
+\item \texttt{chat\_target\_delimiter} (a task option) sets the delimiter
+placed before each choice when a chat template is applied, which the harness
+otherwise sets to the empty string unless a generation prefix without
+trailing whitespace is given; a mixed model list needs one task variant per
+tokenizer convention.
+\end{itemize}
+A tokenizer-only check with the pinned OLMo-2-7B-Instruct tokenizer reproduces
+the boundary mismatch in the default mode (the joint encoding fuses the
+template's newline into the preceding token, and the continuation starts at the
+label with the newline absent from the prefix ids) and its absence with the
+option on; a synthetic mid-word boundary exercises the separate-encoding
+fallback. Whether to make \texttt{move\_only\_trailing\_spaces} the default is
+left to the maintainers. On a three-item probe task with Qwen2.5-0.5B-Instruct
+on CPU, the patched harness with the options off reproduces the unpatched
+results, per-request log-likelihoods, and encodings exactly. With
+\texttt{keep\_trailing\_whitespace} on, the newline (id 198) stays in the prefix
+and the label is the first scored token, and the per-token file gives a
+coverage of .86 to .93 at the label position, where the unpatched rule scores
+the newline first for every choice. Requests served from the harness's response
+cache are not written to the file. The stock multiple-choice tasks have not
+been run through the patch.
 \input{tables/fewshot_table.tex}
 \input{tables/released_scorer_table.tex}
 \FloatBarrier
@@ -1514,10 +2153,10 @@ Proper-score recount, Benjamini--Hochberg correction, respondent floor, power si
 Byte-normalized reduction rows, effect sizes and variance partition, tokenization-boundary audit & 2026-09-11 & all counts known; computed from stored outputs and public tokenizers \\
 Own serialization made the primary column of Table~\ref{tab:what-changes} and Figure~\ref{fig:fifteen} & 2026-09-11 & all counts known; presentation only \\
 Follow-up run: exact native readout, no-space candidates for all pairs, Socrates controls, seed replicates, SimBench prompt for extension Instruct checkpoints, held-out extension pairs, SubPOP & 2026-09-09 & all earlier results; frame, prompts, seeds, and revisions unchanged \\
-Second follow-up run: ID-only and text-only events for the extension pairs, option-order seeds 2--5, FP32 reruns, SubPOP formats, verbalized answer formats, SimBench's released scorer, Qwen2.5-32B pair & 2026-09-10 & all earlier results; frame, prompts, seeds, and revisions unchanged; the five answer formats fixed in a configuration file before the run \\
-Third follow-up run: FP32 for the remaining pairs, option-order seeds for the extension pairs, SimBench's scorer as released, gated-tokenizer audit, two public harnesses, unconditional PMI, same-instruction text-only event, few-shot demonstrations, joint-encoding ablation & 2026-09-11 to 2026-09-13 & all earlier results; frame, prompts, seeds, and revisions unchanged; the demonstration rule fixed in a configuration file before the run \\
-Fourth follow-up run: the three scored events in own serialization and with no-space candidates for all pairs (4.7 H100-hours) & 2026-09-13 & all counts of Table~\ref{tab:what-changes} known; the rows were its empty cells; frame, prompts, seeds, and revisions unchanged \\
-Human reference, decisive-reversal denominators, comparison-matched contrast, magnitude and plain-prefix columns of Table~\ref{tab:what-changes}, opinion-source event rows and protocol audit, harness patch & 2026-09-14 & all counts known; computed from stored outputs; the patch tested on a probe task only \\
+Second follow-up run: ID-only and text-only strings for the extension pairs, option-order seeds 2--5, FP32 reruns, SubPOP formats, verbalized answer formats, SimBench's released scorer, Qwen2.5-32B pair & 2026-09-10 & all earlier results; frame, prompts, seeds, and revisions unchanged; the five answer formats fixed in a configuration file before the run \\
+Third follow-up run: FP32 for the remaining pairs, option-order seeds for the extension pairs, SimBench's scorer as released, gated-tokenizer audit, two public harnesses, unconditional PMI, same-instruction text-only string, few-shot demonstrations, joint-encoding ablation & 2026-09-11 to 2026-09-13 & all earlier results; frame, prompts, seeds, and revisions unchanged; the demonstration rule fixed in a configuration file before the run \\
+Fourth follow-up run: the three scored strings in own serialization and with no-space candidates for all pairs (4.7 H100-hours) & 2026-09-13 & all counts of Table~\ref{tab:what-changes} known; the rows were its empty cells; frame, prompts, seeds, and revisions unchanged \\
+Human reference, decisive-reversal denominators, comparison-matched contrast, magnitude and plain-prefix columns of Table~\ref{tab:what-changes}, opinion-source string rows and protocol audit, harness patch & 2026-09-14 & all counts known; computed from stored outputs; the patch tested on a probe task only \\
 \bottomrule
 \end{tabular}
 \caption{Order in which the phases were specified and what was known at each
@@ -1531,16 +2170,33 @@ Both checkpoints of a pair have the same parameter count: Qwen-14B/Socrates
 3,212,749,824; OLMo 7,298,617,344. The four-interface Qwen-14B analysis ran on
 one 80-GB H100 per task; the same-tensor panel used one 80-GB A100 per task
 (two for Qwen-14B), as did the plain-prefix, DC-PMI, and token-position passes.
-The environment is CPython 3.11.15, PyTorch 2.8.0+cu128, Transformers 4.56.2, and NumPy 2.2.6, with TensorFloat-32 and network access disabled (third follow-up run: Transformers 4.57.6 on one H100).
-Table~\ref{tab:compute-budget} gives the full accounting, including failed and
-unused runs. The re-implementation runs of Appendix~\ref{app:reimpl} used 49.8 A100
-GPU-hours on a rented cloud instance (E0 replication 1.7, numerical floor 2.8,
-generated answers 17.9, controls 8.0, extension pairs 7.4, held-out and
-paraphrases 3.0, FP32 check 0.8, analysis 2.7, remainder setup and packaging)
-and a follow-up run of 11.7 GPU-hours (exact native readout 0.5, integer and
+The environment is CPython 3.11.15, PyTorch 2.8.0+cu128, Transformers 4.56.2,
+and NumPy 2.2.6, with TensorFloat-32 and network access disabled (third
+follow-up run: Transformers 4.57.6 on one H100).
+Table~\ref{tab:compute-budget} gives the full accounting of the original
+route, including failed and unused runs. The re-implementation runs of
+Appendix~\ref{app:reimpl}, all excluded from that table, used:
+\begin{itemize}[leftmargin=*,itemsep=0pt,topsep=2pt]
+\item 49.8 A100 GPU-hours on a rented cloud instance (E0 replication 1.7,
+numerical floor 2.8, generated answers 17.9, controls 8.0, extension pairs
+7.4, held-out and paraphrases 3.0, FP32 check 0.8, analysis 2.7, and the rest
+setup and packaging);
+\item a follow-up run of 11.7 GPU-hours (exact native readout 0.5, integer and
 letter no-space candidates 2.1, Socrates controls 0.6, seed replicates 3.5,
-SimBench prompt for the extension Instruct checkpoints 0.4, held-out
-extension pairs 2.0, SubPOP 0.3, analysis 2.1, setup 0.2), and a second follow-up run of 24.8 GPU-hours (verbalized answer formats 7.7, ID-only and text-only events 2.9, SubPOP formats 0.4, FP32 reruns 3.8, option-order seeds 3.5, SimBench's scorer 0.7, the 32B pair 2.3, analysis 3.1, remainder setup and packaging), and a third follow-up run of 37.4 H100 GPU-hours (FP32 reruns 13.5, SimBench's scorer as released 11.0, option-order seeds 4.0, unconditional PMI 2.0, joint encoding 1.8, same-instruction event 1.7, few-shot demonstrations 1.5, harnesses 1.4, remainder analysis, setup, and packaging), all excluded from the table, so the project used 37.0 GPU-hours on the original route (7.5 of them for the reported panel) and 123.7 on the re-implementation (86.3 A100, 37.4 H100).
+SimBench prompt for the extension Instruct checkpoints 0.4, held-out extension
+pairs 2.0, SubPOP 0.3, analysis 2.1, setup 0.2);
+\item a second follow-up run of 24.8 GPU-hours (verbalized answer formats 7.7,
+ID-only and text-only strings 2.9, SubPOP formats 0.4, FP32 reruns 3.8,
+option-order seeds 3.5, SimBench's scorer 0.7, the 32B pair 2.3, analysis 3.1,
+and the rest setup and packaging);
+\item a third follow-up run of 37.4 H100 GPU-hours (FP32 reruns 13.5,
+SimBench's scorer as released 11.0, option-order seeds 4.0, unconditional PMI
+2.0, joint encoding 1.8, same-instruction string 1.7, few-shot demonstrations
+1.5, harnesses 1.4, and the rest analysis, setup, and packaging).
+\end{itemize}
+In total, the project used 37.0 GPU-hours on the original route (7.5 of them
+for the reported panel) and 123.7 on the re-implementation (86.3 A100, 37.4
+H100).
 
 \input{tables/compute_table.tex}
 
@@ -1567,41 +2223,58 @@ item-level predicted distributions for every run are released in the same
 form as the original panel's.
 
 \paragraph{From-specification re-implementation.}
-To test whether the written contract suffices to reproduce the panel, the
+To test whether the written specification suffices to reproduce the panel, the
 scoring pipeline was re-implemented from Appendix~\ref{app:prompts} alone
 (parsing, prompts, teacher-forced scoring, reductions, weighting, and
-bootstrap, sharing no code with the original runs) and executed on a rented
-A100-80GB with the pinned checkpoints, in bfloat16 with eager attention (1.65
-GPU-hours for the 128 all-source losses). The frame reproduced exactly once
-two details missing from a first draft of the contract were added, the
-$10^{-12}$ slack at the mass boundary and the placeholder rule of
-Appendix~\ref{app:sources}; both concern the item frame, were added before
-any checkpoint was scored, and the scoring contract was not changed after
-the numbers were compared, so the claim is that the contract suffices after
-these two additions. Table~\ref{tab:reimplementation} summarizes the
-agreement. Of the 128 losses, 99 agree within .01 and the largest deviation
-is .027 (Llama, plain prefix, summed, pooled-cluster). Every cell of
-Table~\ref{tab:winner-map} whose gap is at least .05 in magnitude reproduces
-with the same winner and the same interval side (40 of 40), so every flip of
-Section~\ref{sec:results} recurs: the Socrates first-token reversal, the
-Mistral length-normalized flip, the OLMo plain-prefix reversal, and the DC-PMI
-flips. The five cells that differ are all marginal, with gaps of .016 to .031
-in magnitude, where one implementation's interval includes zero and the
-other's excludes it. At the item level the two implementations' predicted
-distributions differ by a mean TVD of .01 to .10 depending on checkpoint and
-readout, with fitted sharpness ratios of 1.0, no positional bias across answer
-IDs, and content-free-premise scores of identical candidate strings that
-differ by a median of .07 to .17 nats. Within one machine, changing only the
-arithmetic path (FP32 weights, SDPA attention, a KV-cached prefix, or one
-candidate per forward pass) moves the per-item vectors by a mean TVD of .01
-to .03 for three pairs and by up to .19 for Qwen-7B, whose bfloat16 logits
-are the least stable (Table~\ref{tab:e0b}). bfloat16 arithmetic under different execution paths accounts for part of the difference: at the logit magnitudes involved, bfloat16 stores a
-logit at a resolution of .125 to .5 nats, so a small change in the hidden
-state moves individual candidate scores by that much. The lesson agrees with
-the .05 threshold of Section~\ref{sec:weights}: gaps below it should not be
-expected to reproduce across implementations, and the released item-level
-vectors are reproducible to about the width of a bootstrap interval, not bit
-for bit. Since the within-machine perturbations of Table~\ref{tab:e0b} are smaller than the cross-implementation disagreement for three of the four pairs, part of that disagreement is unexplained; the contract of Appendix~\ref{app:prompts} fixes the bytes, not the tokenizer's boundary behavior, and a CPU audit of that boundary (Appendix Table~\ref{tab:tokenization-boundary}) shows, for the tokenizers of all 15 pairs and SubPOP, that encoding prefix and candidate separately gives the same token ids as encoding them jointly for every candidate under every condition except Mistral-Instruct's with no-space candidates, so the separate-encoding convention of the contract does not create the remainder; whether the original implementation and the re-implementation rendered identical token sequences item by item remains unchecked, since the original run's token ids were not stored.
+bootstrap, sharing no code with the original runs). It was executed on a
+rented A100-80GB with the pinned checkpoints, in bfloat16 with eager attention
+(1.65 GPU-hours for the 128 all-source losses). The frame reproduced exactly
+once two details missing from a first draft of the specification were added:
+the $10^{-12}$ slack at the mass boundary and the placeholder rule of
+Appendix~\ref{app:sources}. Both concern the item frame and were added before
+any checkpoint was scored, and the scoring specification was not changed after
+the numbers were compared, so the claim is that the specification suffices
+after these two additions.
+
+Table~\ref{tab:reimplementation} summarizes the agreement. Of the 128 losses,
+99 agree within .01, and the largest deviation is .027 (Llama, plain prefix,
+summed, pooled-cluster). Every cell of Table~\ref{tab:winner-map} whose gap is
+at least .05 in magnitude reproduces with the same winner and the same interval
+side (40 of 40), so every winner reversal of the original panel recurs: the
+Socrates first-token reversal, the Mistral length-normalized flip, the OLMo
+plain-prefix reversal, and the DC-PMI flips. The five cells that differ are all
+marginal, with gaps of .016 to .031 in magnitude, where one implementation's
+interval includes zero and the other's excludes it. At the item level, the two
+implementations' predicted distributions differ by a mean TVD of .01 to .10,
+depending on checkpoint and readout, with fitted sharpness ratios of 1.0, no
+positional bias across answer IDs, and content-free-premise scores of identical
+candidate strings that differ by a median of .07 to .17 nats.
+
+Within one machine, changing only the arithmetic path (FP32 weights, SDPA
+attention, a KV-cached prefix, or one candidate per forward pass) moves the
+per-item vectors by a mean TVD of .01 to .03 for three pairs and by up to .19
+for Qwen-7B, whose bfloat16 logits are the least stable (Table~\ref{tab:e0b}).
+bfloat16 arithmetic under different execution paths accounts for part of the
+difference: at the logit magnitudes involved, bfloat16 stores a logit at a
+resolution of .125 to .5 nats, so a small change in the hidden state moves
+individual candidate scores by that much. The lesson agrees with the .05
+threshold of Section~\ref{sec:execution}: gaps below it should not be expected
+to reproduce across implementations, and the released item-level vectors are
+reproducible to about the width of a bootstrap interval, not bit for bit.
+
+Because the within-machine perturbations of Table~\ref{tab:e0b} are smaller
+than the cross-implementation disagreement for three of the four pairs, part
+of that disagreement is unexplained. The specification of
+Appendix~\ref{app:prompts} fixes the bytes, not the tokenizer's boundary
+behavior. A CPU audit of that boundary (Appendix
+Table~\ref{tab:tokenization-boundary}) shows, for the tokenizers of all 15
+pairs and SubPOP, that encoding prefix and candidate separately gives the same
+token ids as encoding them jointly, for every candidate under every condition
+except Mistral-Instruct's with no-space candidates; the separate-encoding
+convention of the specification therefore does not create the low coverage.
+Whether the original implementation and the re-implementation rendered
+identical token sequences item by item remains unchecked, because the original
+run's token ids were not stored.
 
 \FloatBarrier
 \input{tables/reimplementation_table.tex}

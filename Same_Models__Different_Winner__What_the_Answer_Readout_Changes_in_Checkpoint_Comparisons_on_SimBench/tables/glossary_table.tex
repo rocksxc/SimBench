@@ -1,17 +1,18 @@
 \begin{table}[t]
 \centering\scriptsize
 \setlength{\tabcolsep}{3pt}
-\begin{tabular}{@{}>{\raggedright\arraybackslash}p{1.9cm}p{5.55cm}@{}}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{1.45cm}p{6.0cm}@{}}
 \toprule
 Term & Meaning \\
 \midrule
-Scored string (event) & What is scored: ``\texttt{ID<TAB>option}'' (default), the option text alone, or the ID alone. \\
-Serialization & How the prompt becomes tokens: the shared chat template (space or no-space candidates), the shared plain prefix, or each checkpoint's own serialization. \\
-Reduction & How per-token scores become one score: first token, sum, or per-token mean (the three \emph{same-tensor} readouts, computed from one stored tensor), character-normalized, or DC-PMI. \\
-Unit; changed, flipped, decisive & One pair under one weighting (30 units); two readouts change it when their winners differ, flip it when the winners are opposite with a paired difference of at least .05 TVD, and reverse it decisively when the winners are opposite and both gaps are at least .05. \\
-Coverage, remainder & Mass at the label position on the distinct first candidate tokens; full-mass at .5 or more, a remainder below .05. \\
+Scored string & What is scored per option: ``\texttt{ID<TAB>option}'' (default), the option text alone, or the ID alone. \\
+Serialization & How the prompt becomes tokens: own serialization, shared chat template (space-prefixed or no-space candidates), or shared plain prefix. \\
+Reduction & How per-token scores become one score: first token, sum, per-token mean (the three \emph{same-tensor} reductions), character-normalized sum, or DC-PMI. \\
+Coverage & Probability at the answer position on the distinct first candidate tokens; high at .5 or more, low below .05. \\
+Unit; winner & One pair under one weighting (30 units); the side the gap's 95\% interval favors, or a tie ($\circ$). \\
+Change; decisive reversal; flip & Winners differ; opposite winners with both gaps at least .05 TVD; opposite winners with a paired gap difference of at least .05 (appendix). \\
 \bottomrule
 \end{tabular}
-\caption{Terms used in the paper; the readout is the triple (scored string, serialization, reduction).}
+\caption{Terms used in the paper. A \emph{readout} is a scored string, a serialization, and a reduction.}
 \label{tab:glossary}
 \end{table}

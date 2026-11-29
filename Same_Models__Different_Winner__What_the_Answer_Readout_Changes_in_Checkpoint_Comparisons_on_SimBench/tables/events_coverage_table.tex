@@ -29,6 +29,6 @@ Qwen3-4B/OSim & .05 & .02 & .05 & .02 & .92 & 1.00 & .00 & .02 & .00 & .02 & .01
 Qwen3-8B/OSim & .04 & .02 & .04 & .06 & .74 & .99 & .02 & .02 & .03 & .06 & .20 & .99 & .00 & .00 & .00 & .00 & .00 & .00 \\
 \bottomrule
 \end{tabular}
-\caption{First-token coverage (\ES{}) of the parent (P) and tuned (T) checkpoint under the three scored events in the three conditions (fourth follow-up run for own serialization and no-space candidates; the space-candidate runs are the stored ones). The text-only events are remainders everywhere: no entry reaches .5 in any condition (maximum 0.19 in own serialization), because after ``Answer:'' the models put their mass on an answer ID and because candidates sharing a first token tie. The ID-only event is full-mass for 25 of 30 entries in own serialization and 18 with no-space candidates, against 1 with space-prefixed candidates.}
+\caption{First-token coverage (\ES{}) of the parent (P) and tuned (T) checkpoint under the three scored strings in the three conditions (fourth follow-up run for own serialization and no-space candidates; the space-candidate runs are the stored ones). The text-only strings are low-coverage everywhere: no entry reaches .5 in any condition (maximum 0.19 in own serialization), because after ``Answer:'' the models put their mass on an answer ID and because candidates sharing a first token tie. The ID-only string is high-coverage (.5 or more) for 25 of 30 entries in own serialization and 18 with no-space candidates, against 1 with space-prefixed candidates.}
 \label{tab:events-coverage}
 \end{table*}

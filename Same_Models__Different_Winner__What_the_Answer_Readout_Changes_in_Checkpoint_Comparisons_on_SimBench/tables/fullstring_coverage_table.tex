@@ -39,6 +39,6 @@ Qwen3-8B/OSim & parent & .002 & .001 & .761 & .254 \\
  & tuned & .000 & .000 & .576 & .159 \\
 \bottomrule
 \end{tabular}
-\caption{Coverage of the first candidate tokens and of the complete candidate strings (total probability of the $K_i$ strings ``\texttt{\char32 ID<TAB>option}'' given the prefix), equal-source means of cluster means, under the shared chat template and the shared plain prefix (re-implementation runs). Full-string coverage cannot exceed first-token coverage, so under the chat template every same-tensor readout renormalizes a remainder; the summed and length-normalized readouts differ from the first-token readout by the continuation probabilities they add.}
+\caption{Coverage of the first candidate tokens and of the complete candidate strings (total probability of the $K_i$ strings ``\texttt{\char32 ID<TAB>option}'' given the prefix), equal-source means of cluster means, under the shared chat template and the shared plain prefix (re-implementation runs). Full-string coverage cannot exceed first-token coverage, so under the chat template every same-tensor readout renormalizes a small remainder of the probability; the summed and length-normalized readouts differ from the first-token readout by the continuation probabilities they add.}
 \label{tab:fullstring-coverage}
 \end{table}
